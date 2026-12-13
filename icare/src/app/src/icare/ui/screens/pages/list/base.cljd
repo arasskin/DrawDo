@@ -1,0 +1,153 @@
+(ns icare.ui.screens.pages.list.base
+  (:require ["package:flutter/material.dart" :as m]
+            ["package:cljd_icare/task_checkbox.dart" :as checkbox]
+            ["package:cljd_icare/task_actions.dart" :as actions]
+            ["package:cljd_icare/task_drag.dart" :as live-drag]
+            ["package:cljd_icare/drawing_list_footer.dart" :as ink-footer]
+            ["package:flutter/gestures.dart" :as gestures]
+            ["package:native_datafriend/icare_store.dart" :as native]
+            ["package:cljd_icare/calendar_screen.dart" :as calendar]
+            [icare.ui.screens.pages.shared :refer [task-text-style get-phone-measurements keyboard-scroll-viewport]]
+            [icare.ui.drawing :as drawing]
+            ["package:cljd_icare/datafriend_widgets.dart" :as df]
+            [cljd.flutter :as f]))
+
+(def task-padding {:left 40 :bottom 30})
+(def task-button-style (m/IconButton.styleFrom .overlayColor m/Colors.transparent))
+
+(defn release-drag-pointer [^m/ValueNotifier drag-state ^gestures/PointerEvent event]
+  (when (= (:pointer (.-value drag-state)) (.-pointer event))
+    (set! (.-value drag-state) (assoc (.-value drag-state) :released? true)))
+  nil)
+
+(defn ^m/Widget drag-preview [^m/Widget child _ ^m/Animation animation ^m/ValueNotifier drag-state]
+  (f/widget
+   :watch [{:keys [dx released?]} drag-state]
+   (m/Material .type m/MaterialType.transparency)
+   (m/AnimatedBuilder
+           .animation animation
+           .child child
+           .builder (fn [_ child]
+                      (let [lift (.transform m/Curves.easeOut (.-value animation))]
+                        (m/Transform.translate
+                         .key (m/ValueKey "task-drag-preview")
+                         .offset (m/Offset (* (or dx 0.0) (if released? lift 1.0)) 0.0)
+                         .child (m/Transform.scale .scale (+ 1.0 (* 0.025 lift))
+                                                   .alignment m/Alignment.centerLeft
+                                                   .child child)))))))
+
+(defn add-row [^native/IcareStore store date id index]
+  (f/widget
+   :key id
+   :padding task-padding
+   (m/Row)
+   .children
+   [(f/widget
+     :padding {:top 2}
+     (m/ReorderableDragStartListener .index index)
+     (m/IconButton .style task-button-style
+                   .splashColor m/Colors.transparent .highlightColor m/Colors.transparent
+                   .icon (checkbox/TaskCheckbox .placeholder true) .onPressed nil))
+    (m/SizedBox .width checkbox/taskTextGap)
+    (f/widget
+     (df/widget store [[id df/Attribute.title '?title]]
+                (fn [rows]
+                  (actions/AddTaskTextField .style task-text-style
+                    .text (df/field (first rows) df/Attribute.title)
+                    .onChanged (fn [title] (.set store id "title" title))
+                    .onSubmitted (fn [title] (.addTask store title date) nil)))))]))
+
+(defn task-row-for-day [^native/IcareStore store id index date]
+  (f/widget
+   :key id
+   (df/widget store [[id df/Attribute.title '?title]
+                     [id df/Attribute.done '?done]]
+              (fn [rows]
+                (f/widget
+                 :when (seq rows)
+                 :let [row (first rows)
+                       title (df/field row df/Attribute.title)
+                       completed (df/field row df/Attribute.done)]
+                 (actions/TaskActions .store store .taskId id .day date
+                  .padding (m/EdgeInsets.only .left (double (:left task-padding)) .bottom (double (:bottom task-padding))))
+                 (m/Row)
+                 .children
+                 [(f/widget
+                   :padding {:top 2}
+                   (m/ReorderableDragStartListener .index index)
+                   (m/IconButton
+                    .style task-button-style
+                    .splashColor m/Colors.transparent .highlightColor m/Colors.transparent
+                    .icon (checkbox/StoredTaskCheckbox .store store .taskId id .checked completed
+                                                       .eraseContext (if date (str "calendar/" date) "my-list"))
+                    .onPressed (fn [] (.toggleTask store id))))
+                  (m/SizedBox .width checkbox/taskTextGap)
+                  (f/widget
+                   (m/SizedBox .width 200)
+                   (actions/TaskActionTextField
+                    .style task-text-style
+                    .onChanged (fn [title] (.editTask store id title .deleteWhenEmpty false))
+                    .onSubmitted (fn [title] (.editTask store id title))
+                    .text title))])))))
+
+(defn task-row [store id index]
+  (task-row-for-day store id index nil))
+
+(defn day-view-with-header [^native/IcareStore store date compact? header]
+  (f/widget
+   :key date
+   :context ctx
+   :managed [drag-state (m/ValueNotifier {:pointer nil :start-x 0.0 :dx 0.0 :released? true})]
+   :let [_ (when-not compact? (.ensureMainListDay store date) nil)
+         _ (.ensureAddRow store date)
+         {:keys [notch-height]} (get-phone-measurements ctx)
+         scroll-controller (drawing/scroll-controller-for (if compact? (str "calendar/" date) :my-list))]
+   ;; Flutter reorders vertically; track the same pointer's horizontal movement
+   ;; separately so the transparent preview stays under the finger.
+   (m/Listener
+    .onPointerDown (fn [^gestures/PointerDownEvent event]
+                     (when (:released? (.-value drag-state))
+                       (set! (.-value drag-state) {:pointer (.-pointer event)
+                                                  :start-x (.-dx (.-position event)) :dx 0.0 :released? false}))
+                     nil)
+    .onPointerMove (fn [^gestures/PointerMoveEvent event]
+                     (let [state (.-value drag-state)]
+                       (when (= (:pointer state) (.-pointer event))
+                         (set! (.-value drag-state) (assoc state :dx (- (.-dx (.-position event)) (:start-x state))))))
+                     nil)
+    .onPointerUp (fn [event] (when (.-mounted ctx) (release-drag-pointer drag-state event)))
+    .onPointerCancel (fn [event] (when (.-mounted ctx) (release-drag-pointer drag-state event))))
+   (live-drag/TaskDragPublisher .store store .scrollController scroll-controller
+    .builder (fn [^live-drag/TaskDragController drag-controller]
+   (df/widget store (if compact? (.taskRowsQuery store date) (.mainListRowsQuery store))
+              (fn [rows]
+                (f/widget
+                 (keyboard-scroll-viewport)
+                 (m/ReorderableListView
+                  .physics (if compact? (calendar/CalendarDayScrollPhysics.forContext ctx) (m/AlwaysScrollableScrollPhysics))
+                  .buildDefaultDragHandles false
+                  .onReorderStart (fn [index] (.begin drag-controller (df/entityId (nth rows index))))
+                  .proxyDecorator (fn [child index animation]
+                                    (live-drag/TaskDragProxy .controller drag-controller
+                                      .child (drag-preview child index animation drag-state)))
+                  .padding (m/EdgeInsets.only .top (- (+ notch-height 40) (if header calendar/dayHeadingExtent 0)))
+                  .header header
+                  .children (vec (map-indexed (fn [index row]
+                                                (live-drag/TaskDragRow .key (m/ValueKey (df/entityId row))
+                                                  .controller drag-controller .taskId (df/entityId row)
+                                                  .child (if (= "add" (df/field row df/Attribute.group))
+                                                           (add-row store date (df/entityId row) index)
+                                                           (task-row-for-day store (df/entityId row) index (when compact? date))))) rows))
+                  .onReorder (fn [from to] (if compact? (.reorderTaskRows store from to date) (.reorderMainListRows store from to)))
+                  .scrollController scroll-controller
+                  .footer (ink-footer/DrawingListFooter .store store .controller scroll-controller
+                             .date (when compact? date)))))
+              .orderBy df/Attribute.order)))))
+
+(defn day-view [^native/IcareStore store date compact?]
+  (day-view-with-header store date compact? nil))
+
+(defn view [^native/IcareStore store]
+  (f/widget
+   :keep-alive true
+   (calendar/TodayTasks .builder (fn [date] (day-view store date false)))))

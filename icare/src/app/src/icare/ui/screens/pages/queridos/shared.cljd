@@ -1,0 +1,65 @@
+(ns icare.ui.screens.pages.queridos.shared
+  (:require ["package:flutter/material.dart" :as m]
+            ["package:cljd_icare/friend_icons.dart" :as icons]
+            ["package:cljd_icare/friend_editor.dart" :as editor]
+            ["dart:ui" :as ui]
+            [cljd.flutter :as f]))
+
+(defn home-icon-asset [asset]
+  (icons/FriendIcon .asset asset))
+
+(defn home-icon-title [title]
+  (m/Text title
+   .textAlign m/TextAlign.center
+   .maxLines 3
+   .overflow m/TextOverflow.ellipsis
+   .style editor/friendNameTextStyle))
+
+;; The foreground friend view veils the actual home screen and its tools.
+(def blur-sigma 12.0)
+(def scrim-opacity 0.6)
+(def scrim-curve (m/Interval 0.5 1.0 .curve m/Curves.easeInOut))
+
+(defn animated-blur
+  ([controller]
+   (f/widget
+    :managed [curved          (m/CurvedAnimation .parent controller .curve m/Curves.easeInOut) :dispose nil
+              blur-animation  (.drive curved (m/Tween .begin 0.0 .end blur-sigma))             :dispose nil]
+    :let [empty-space (m/SizedBox.shrink)]
+    :watch [_ controller]
+    (m/BackdropFilter
+     .filter (ui/ImageFilter.blur .sigmaX (.-value blur-animation) .sigmaY (.-value blur-animation))
+     .child empty-space)))
+  ([controller blur-width blur-height]
+   (f/widget
+    :managed [curved          (m/CurvedAnimation .parent controller .curve m/Curves.easeInOut) :dispose nil
+              blur-animation  (.drive curved (m/Tween .begin 0.0 .end blur-sigma))             :dispose nil]
+    :let [sized-space (m/Container .width blur-width .height blur-height .color m/Colors.transparent)]
+    m/ClipRect
+    :watch [_ controller]
+    (m/BackdropFilter
+     .filter (ui/ImageFilter.blur .sigmaX (.-value blur-animation) .sigmaY (.-value blur-animation))
+     .child sized-space))))
+
+(defn animated-fade
+  "applies a fade in animation to a renderbox child"
+  [.controller .begin .end .child]
+  (let [curved (m/CurvedAnimation .parent controller .curve (m/Interval begin end .curve m/Curves.easeInOut))
+        opacity (.drive curved (m/Tween .begin 0.0 .end 1.0))]
+    (f/widget
+     :watch [_ controller]
+     (m/Opacity
+      .opacity (.-value opacity))
+     child)))
+
+(defn animated-sliver-fade
+  "applies a fade out animation to a sliver"
+  [.controller .child]
+  (let [curved (m/CurvedAnimation .parent controller .curve (m/Interval 0.3 1.0 .curve m/Curves.easeInOut))
+        opacity (.drive curved (m/Tween .begin 0.0 .end 1.0))]
+    (f/widget
+     :watch [_ controller]
+     (m/SliverOpacity
+      .opacity (.-value opacity))
+     .sliver
+     child)))

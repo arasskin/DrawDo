@@ -1,0 +1,29 @@
+[Unit]
+Description=iCare push notification service
+After=network-online.target littlebear.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=icare-push
+Group=icare-push
+WorkingDirectory=/var/lib/icare-push
+ExecStart=/opt/icare-push/push_notification_service
+EnvironmentFile=/etc/icare-push/environment
+StateDirectory=icare-push
+UMask=0077
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/icare-push
+
+[Install]
+WantedBy=multi-user.target

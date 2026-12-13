@@ -1,0 +1,21 @@
+(ns icare.ui
+  (:require ["package:flutter/material.dart" :as m]
+            ["package:native_datafriend/datafriend_session.dart" :as data]
+            ["package:cljd_icare/instrument_picker.dart" :as instruments]
+            ["package:cljd_icare/keyboard_swipe_dismiss.dart" :as keyboard]
+            ["package:cljd_icare/app_notice.dart" :as notices]
+            ["package:cljd_icare/drawing_actions.dart" :as ink]
+            ["package:cljd_icare/datafriend_widgets.dart" :as df]
+            ["package:cljd_icare/fcm_registration.dart" :as push]
+            [icare.ui.screens.pages :as pages]
+            [icare.ui.drawing :as drawing]))
+
+(defn view [^data/DataFriend datafriend-session]
+  (notices/AppNoticeHost
+   .child (push/FcmRegistrationHost .session datafriend-session .pages (drawing/page-controller)
+    .child (df/DatafriendFramePump .session datafriend-session
+      .child (keyboard/KeyboardSwipeDismiss
+       .child (ink/DrawingActionSurface
+        .child (instruments/CursorTapSurface
+         .child (m/Stack .children [(pages/view datafriend-session)
+                                   (drawing/view (.-mine datafriend-session))]))))))))

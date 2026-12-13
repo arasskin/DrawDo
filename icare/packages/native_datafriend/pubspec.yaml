@@ -1,0 +1,6 @@
+name: native_datafriend
+description: iCare bindings to the sibling native C99 Datafriend engine.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.10.4

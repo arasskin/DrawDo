@@ -1,0 +1,34 @@
+(ns icare.ui.screens.pages.shared
+  (:require ["package:flutter/material.dart" :as m]
+            [cljd.flutter :as f]))
+
+(def task-text-style
+  (m/TextStyle .color m/Colors.black .fontFamily "CupertinoSystemText" .fontFamilyFallback []
+               .fontWeight m/FontWeight.normal .fontSize 20))
+
+(defn hsv
+  ([hue saturation value] (.toColor (m/HSVColor.fromAHSV 1 hue saturation value)))
+  ([alpha hue saturation value] (.toColor (m/HSVColor.fromAHSV alpha hue saturation value))))
+
+(defn get-phone-measurements
+  "gets phone measurements from context
+  usually using mediaquery will cause
+  the calling widget to rebuild when
+  the mediaquery object changes, I'm not sure
+  if this is true when accessing mediaquery like this"
+  [context]
+  (let [phone-padding (m/MediaQuery.viewPaddingOf context)
+        notch-height (.-top phone-padding)
+        {:flds [width height]} (m/MediaQuery.sizeOf context)]
+    {:notch-height notch-height
+     :phone-height height
+     :phone-width  width}))
+
+(defn keyboard-scroll-viewport
+  "Resize only the scrollable viewport above the keyboard. Flutter's editable
+   fields reveal their caret when focus, text, or keyboard metrics change."
+  [.child]
+  (f/widget
+   :context ctx
+   (m/Padding .padding (m/EdgeInsets.only .bottom (.-bottom (m/MediaQuery.viewInsetsOf ctx))))
+   child))

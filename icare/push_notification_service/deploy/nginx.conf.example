@@ -1,0 +1,15 @@
+# In the nginx http block:
+limit_req_zone $binary_remote_addr zone=icare_push:10m rate=5r/s;
+
+# Inside an existing HTTPS server block with a valid certificate:
+location ~ ^/v1/(notify|register)$ {
+    limit_req zone=icare_push burst=10 nodelay;
+    client_max_body_size 64k;
+    client_body_timeout 5s;
+    proxy_request_buffering on;
+    proxy_pass http://127.0.0.1:7780;
+    proxy_http_version 1.1;
+    proxy_set_header Connection close;
+    proxy_read_timeout 300s;
+    # Never log request bodies, signatures, device tokens or authorization.
+}

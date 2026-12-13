@@ -1,0 +1,626 @@
+(ns icare.ui.drawing
+  "A global instrument overlay with content-space ink. The tool stays in the
+   viewport while drawings follow their page and scroll position.
+
+   Personal task ink is keyed by calendar/YYYY-MM-DD in both list presentations.
+   Their scroll controllers remain separate because both can be mounted at once.
+   Home, the month grid, and friends retain their own drawing contexts."
+  (:require ["package:flutter/material.dart" :as m]
+            ["package:cljd_icare/instrument_picker.dart" :as instruments]
+            ["package:cljd_icare/drawing_actions.dart" :as ink]
+            ["package:cljd_icare/drawing_cache.dart" :as cache]
+            ["package:cljd_icare/drawing_text.dart" :as text-ink]
+            ["package:cljd_icare/drawing_layout.dart" :as layout]
+            ["package:cljd_icare/task_checkbox.dart" :as checkbox]
+            ["package:cljd_icare/friend_view_overlay.dart" :as foreground]
+            ["package:cljd_icare/calendar_screen.dart" :as calendar]
+            ["package:cljd_icare/day_scroll_controller.dart" :as day-scroll]
+            ["package:cljd_icare/view_state.dart" :as navigation]
+            ["package:flutter/scheduler.dart" :as scheduler]
+            ["package:flutter/gestures.dart" :as gestures]
+            ["dart:ui" :as ui]
+            ["dart:math" :refer [sqrt]]
+            ["package:haptic_feedback/haptic_feedback.dart" :as haptics]
+            [icare.ui.screens.pages.shared :refer [get-phone-measurements]]
+            ["package:native_datafriend/icare_store.dart" :as native]
+            ["package:cljd_icare/datafriend_widgets.dart" :as df]
+            [cljd.flutter :as f]))
+
+;; ── Ephemeral screen context ──────────────────────────────────────────────────
+;; Which PageView page is showing (0 home, 1 personal list, 2 calendar), the PageView's
+;; controller, and a scroll controller per scrollable context. The registry OWNS
+;; the controllers (created on demand, never disposed) and the screens borrow
+;; them — so the paint layer can always safely listen to them, even across a
+;; list being unmounted and remounted. Pure UI state, lives outside the db.
+
+(defonce page-index (atom 0))
+(defonce calendar-day (atom nil))
+(defonce calendar-grid-offset (atom 0.0))
+(defonce calendar-day-transition (atom nil))
+(defonce ^:private page-ctrl-atom (atom nil))
+(defonce ^:private scroll-ctrl-atoms (atom {}))
+
+;; the icon expand/collapse AnimationController, registered by the queridos base;
+;; strokes crossfade with it (home ink fades out as a list expands over it, the
+;; list's own ink fades in, and the reverse on collapse)
+(defonce expand-transition (atom nil))
+
+(defn- expand-transition-value []
+  (if-let [c @expand-transition]
+    (.-value ^m/AnimationController c)
+    0.0))
+
+(defn page-controller ^m/PageController []
+  (or @page-ctrl-atom
+      (let [c (m/PageController .initialPage (.-page navigation/viewState))]
+        (reset! page-ctrl-atom c)
+        c)))
+
+(defn scroll-controller-for ^m/ScrollController [context]
+  (or (get @scroll-ctrl-atoms context)
+      (let [key (if (keyword? context) (name context) context)
+            initial (.scrollOffset navigation/viewState key)
+            c (if (and (string? context) (.startsWith ^String context "calendar/"))
+                (day-scroll/DayScrollController .initialOffset initial)
+                (m/ScrollController .initialScrollOffset initial))]
+        (.addListener c (fn []
+                          (when (.-hasClients c)
+                            (let [position (.-position c)]
+                              (when (and (.-hasPixels position) (.-hasContentDimensions position))
+                                (.rememberScroll navigation/viewState key
+                                  (.toDouble (.clamp (.-pixels position) (.-minScrollExtent position) (.-maxScrollExtent position)))))))
+                          nil))
+        (swap! scroll-ctrl-atoms assoc context c)
+        c)))
+
+(defn restore-navigation! []
+  ;; Called before mounting the app; controllers must start at the saved view.
+  (when-let [^m/PageController controller @page-ctrl-atom] (.dispose controller))
+  (doseq [^m/ScrollController controller (vals @scroll-ctrl-atoms)] (.dispose controller))
+  (reset! page-ctrl-atom nil)
+  (reset! scroll-ctrl-atoms {})
+  (reset! page-index (.-page navigation/viewState))
+  (reset! calendar-day (when-let [date (.-calendarDay navigation/viewState)] (str "calendar/" date)))
+  (reset! calendar-day-transition nil)
+  (reset! calendar-grid-offset 0.0)
+  nil)
+
+(defn- scroll-offset [ctrl]
+  (cond
+    (instance? day-scroll/DayScrollController ctrl)
+    (.-retainedOffset ^day-scroll/DayScrollController ctrl)
+    (and (some? ctrl) (.-hasClients ^m/ScrollController ctrl))
+    (.-offset ^m/ScrollController ctrl)
+    :else 0.0))
+
+(defn- content-scroll-offset [context]
+  (+ (scroll-offset (get @scroll-ctrl-atoms context))
+     (if (= context :calendar) @calendar-grid-offset 0.0)))
+
+(defn calendar-day-scroll-offset ^double [^String date]
+  (double (scroll-offset (get @scroll-ctrl-atoms (str "calendar/" date)))))
+
+(defn- page-position
+  "The PageView's live page position (fractional mid-swipe), falling back to the
+   settled page index before the controller has attached or laid out. Computed
+   from raw pixels rather than .page, because PageController clamps .page at the
+   edges and would freeze drawings during the overscroll rubber-band."
+  [^m/PageController ctrl fallback]
+  (try
+    (if (.-hasClients ctrl)
+      (let [pos (.-position ctrl)]
+        (/ (.-pixels pos) (max 1.0 (.-viewportDimension pos))))
+      fallback)
+    (catch dynamic _ fallback)))
+
+;; ── Palette ───────────────────────────────────────────────────────────────────
+
+(defn color-of ^m/Color [color-kw]
+  (instruments/instrumentColor (name color-kw)))
+
+;; ── Painting ──────────────────────────────────────────────────────────────────
+
+(defn- draw-points
+  "Use the same stroke renderer for live ink, stored ink, and friend previews."
+  [^ui/Canvas canvas points phone-width x-offset y-offset color opacity]
+  (when (>= (count points) 2)
+    (.save canvas)
+    (.translate canvas (double x-offset) 0.0)
+    (cache/drawStroke canvas points (double phone-width) (double y-offset)
+                      (name color) (double opacity))
+    (.restore canvas)))
+
+(defn- make-painter
+  "Paint a set of layers, each one screen's strokes at its own translation and
+   fade, optionally transformed by a calendar transition: {:strokes [...] :ip in-progress-or-nil :x x-offset :y y-offset
+   :opacity 0..1 (nil means opaque)}."
+  [layers phone-width]
+  (reify :extends (m/CustomPainter .repaint (m/Listenable.merge (into-array (cons text-ink/activeDrawingText (keep :layout layers)))))
+    (paint [_ canvas size]
+      (doseq [{:keys [strokes ip x y opacity transition layout]} layers]
+        (let [opacity (or opacity 1.0)]
+          ;; skip faded-out layers and layers entirely off-screen (other page)
+          (when (and (> opacity 0.01) (< (- phone-width) x phone-width))
+            (.save canvas)
+            (.translate canvas x 0.0)
+            (when transition (.applyToCanvas ^calendar/CalendarDayTransition transition canvas))
+            (doseq [{:keys [id color points geometry]} strokes]
+              ;; Published active ink is painted once using its local geometry.
+              (when (not= id (:id ip))
+                (.save canvas)
+                (when layout (.translate canvas 0.0 (.offsetForPoints ^layout/DrawingLayout layout points)))
+                (if geometry
+                  (.draw ^cache/StrokeGeometry geometry canvas phone-width (double y) (name color) (double opacity))
+                  (draw-points canvas points phone-width 0.0 y color opacity))
+                (.restore canvas)))
+            (when ip
+              (.save canvas)
+              (when layout (.translate canvas 0.0 (.offsetForPoints ^layout/DrawingLayout layout (:points ip))))
+              (draw-points canvas (:points ip) phone-width 0.0 y (:color ip) opacity)
+              (.restore canvas))
+            (.restore canvas)))))
+    (shouldRepaint [_ _] true)))
+
+;; ── Eraser hit-testing (content space) ────────────────────────────────────────
+
+(def ^:private erase-radius-sq (* 18.0 18.0))
+
+(defn- dist-sq-to-segment [px py x1 y1 x2 y2]
+  (let [dx (- x2 x1) dy (- y2 y1)
+        len2 (+ (* dx dx) (* dy dy))
+        t (if (zero? len2) 0.0 (max 0.0 (min 1.0 (/ (+ (* (- px x1) dx) (* (- py y1) dy)) len2))))
+        cx (+ x1 (* t dx)) cy (+ y1 (* t dy))
+        ex (- px cx) ey (- py cy)]
+    (+ (* ex ex) (* ey ey))))
+
+(defn- stroke-hit?
+  "Is the content-space point (px py) within the erase radius of the stroke?"
+  [points phone-width px py]
+  (let [n (count points)]
+    (cond
+      (< n 2) false
+      (= n 2) (< (dist-sq-to-segment px py (* (nth points 0) phone-width) (nth points 1)
+                                     (* (nth points 0) phone-width) (nth points 1)) erase-radius-sq)
+      :else
+      (loop [i 0]
+        (if (>= (+ i 3) n)
+          false
+          (if (< (dist-sq-to-segment px py
+                                     (* (nth points i) phone-width) (nth points (inc i))
+                                     (* (nth points (+ i 2)) phone-width) (nth points (+ i 3)))
+                 erase-radius-sq)
+            true
+            (recur (+ i 2))))))))
+
+;; ── Native stroke geometry ───────────────────────────────────────────────────────────────────────
+
+(defn- screen [s] (case s "home" :home "my-list" :my-list "calendar" :calendar s))
+(defn- screen-name [s] (if (keyword? s) (name s) s))
+
+(defn strokes-by-screen [^cache/StrokeCache ink-cache rows]
+  (reduce (fn [screens row]
+            (let [geometry (.geometry ink-cache (df/entityId row))
+                  stroke {:id (df/entityId row)
+                          :color (keyword (df/field row df/Attribute.color))
+                          :geometry geometry
+                          :points (.-points geometry)}
+                  screens (update screens (screen (df/field row df/Attribute.page)) (fnil conj []) stroke)]
+              (if (= true (df/field row df/Attribute.inMainList))
+                (update screens :main-list (fnil conj []) stroke)
+                screens)))
+          {} rows))
+
+(defn friend-ink-view [^native/IcareStore store owner]
+  (f/widget
+   :managed [ink-cache (cache/StrokeCache .owner store) :dispose nil]
+   (foreground/FriendContent .store store .child
+    (df/widget store [['?stroke df/Attribute.kind "stroke" false]
+                     ['?stroke df/Attribute.inMainList true]
+                     ['?stroke df/Attribute.page '?page]
+                     ['?stroke df/Attribute.color '?color]]
+              (fn [heads]
+                (df/widget store [['?part df/Attribute.kind "stroke-part" false]
+                                  ['?part df/Attribute.parent '?stroke]
+                                  ['?part df/Attribute.part '?index]
+                                  ['?part df/Attribute.points '?points]]
+                           (fn [parts]
+                             (.sync ink-cache parts)
+                             (cache/withStrokeStyles store ink-cache (fn []
+                             (let [strokes (get (strokes-by-screen ink-cache heads) :main-list)]
+                               (f/widget
+                                :context ctx
+                                :let [ctrl (scroll-controller-for owner)]
+                                :watch [_ (m/Listenable.merge [ctrl @expand-transition])]
+                                (m/CustomPaint .key (m/ValueKey "friend-ink") .painter
+                                               (make-painter [{:strokes strokes
+                                                              :x 0.0 :y (scroll-offset ctrl)
+                                                              :opacity (expand-transition-value)}]
+                                                             (.-width (m/MediaQuery.sizeOf ctx)))))))))))))))
+
+;; ── Widget ────────────────────────────────────────────────────────────────────
+
+(def ^:private dot-size 44)
+(def ^:private glide-deceleration 3600.0)
+(def ^:private glide-max-speed 800.0)
+(def ^:private glide-min-speed 120.0)
+
+(defn view-for-date [^native/IcareStore store today]
+  (let [;; persist across renders: the stroke being drawn, the dot being carried,
+        ;; where the dot was last dropped, and the palette state
+        in-progress (atom nil)
+        carry-pos (atom nil)
+        carry-grab (atom [0.0 0.0])
+        carry-touch (atom nil)
+        carry-pointer (atom nil)
+        carry-tracker (atom nil)
+        glide (atom nil)
+        glide-ticker (atom nil)
+        dot-position (atom nil)
+        placement-generation (atom 0)
+        palette-open? (atom false)]
+    (f/widget
+     :context ctx
+     :let [{:keys [notch-height phone-width phone-height]} (get-phone-measurements ctx)
+           _ (do (.publishMainListLayout store phone-width notch-height
+                                        (/ (.scale (m/MediaQuery.textScalerOf ctx) 20.0) 20.0)) nil)
+           half (/ dot-size 2)
+           grab-radius instruments/instrumentGrabRadius
+           grip-x (.-dx instruments/instrumentGripOffset)
+           grip-y (.-dy instruments/instrumentGripOffset)
+           bottom-inset (.-bottom (m/MediaQuery.viewPaddingOf ctx))
+           ;; where the finger is, in content space, for the active context
+           current-context (fn []
+                             (case @page-index
+                               2 (or @calendar-day :calendar)
+                               1 :my-list
+                               (or (.-expandedScreen store) :home)))
+           ink-page (fn [context] (if (= context :my-list) (str "calendar/" today) (screen-name context)))
+           content-point (fn [^ui/Offset global-position context instrument]
+                           (let [^ui/Offset tip (instruments/instrumentTipOffset instrument)
+                                 offset (content-scroll-offset context)]
+                             [(/ (+ (.-dx global-position) (.-dx tip)) phone-width)
+                              (.contentY (layout/DrawingLayout.forController (scroll-controller-for context))
+                                         (+ (.-dy global-position) (.-dy tip) offset))]))
+           ;; Bound only the tool itself; its thumb pad may extend off-screen.
+           min-x (+ 6.0 half)
+           max-x (- phone-width 6.0 half)
+           min-y (+ notch-height 6.0 half)
+           max-y (- phone-height bottom-inset 6.0 half)
+           clamp-center (fn [[x y]]
+                          [(min (max x min-x) max-x)
+                           (min (max y min-y) max-y)])
+           set-position! (fn [sx sy]
+                           (reset! dot-position (clamp-center [sx sy])))
+           stop-glide! (fn []
+                         (reset! glide nil)
+                         (when-let [^scheduler/Ticker ticker @glide-ticker]
+                           (when (.-isActive ticker) (.stop ticker)))
+                         nil)
+           glide-tick! (fn [^Duration elapsed]
+                         (when-let [{:keys [x y vx vy speed]} @glide]
+                           (let [stop-time (/ speed glide-deceleration)
+                                 t (min stop-time (/ (.-inMicroseconds elapsed) 1000000.0))
+                                 distance (- (* speed t) (* 0.5 glide-deceleration t t))
+                                 point [(+ x (* (/ vx speed) distance))
+                                        (+ y (* (/ vy speed) distance))]
+                                 bounded (clamp-center point)]
+                             (reset! dot-position bounded)
+                             ;; Edges stop the cursor; they never bounce it back.
+                             (when (or (>= t stop-time) (not= point bounded))
+                               (stop-glide!))))
+                         nil)
+           begin-glide! (fn [x y]
+                          (set-position! x y)
+                          (when (and (not @palette-open?) (= [x y] (clamp-center [x y])))
+                            (let [^ui/Offset velocity (if-let [^gestures/VelocityTracker tracker @carry-tracker]
+                                                       (.-pixelsPerSecond (.getVelocity tracker))
+                                                       ui/Offset.zero)
+                                  vx (.-dx velocity) vy (.-dy velocity)
+                                  speed (sqrt (+ (* vx vx) (* vy vy)))]
+                              (when (> speed glide-min-speed)
+                                (let [scale (min 1.0 (/ glide-max-speed speed))]
+                                  (reset! glide {:x x :y y :vx (* vx scale) :vy (* vy scale)
+                                                 :speed (* speed scale)})
+                                  (.start ^scheduler/Ticker @glide-ticker)))))
+                          nil)
+           carry-start (fn [^m/DragStartDetails details]
+                         (let [^ui/Offset touch (.-globalPosition details)
+                               ^ui/Offset local (.-localPosition details)
+                               grab [(- (.-dx local) grab-radius) (- (.-dy local) grab-radius)]
+                               ^ui/Offset gp (ui/Offset (- (.-dx touch) (first grab))
+                                                       (- (.-dy touch) (second grab)))]
+                           (reset! carry-grab grab)
+                           (reset! carry-pos [(.-dx gp) (.-dy gp)])))
+           carry-move (fn [^m/DragUpdateDetails details]
+                        ;; Preserve both axes from the original pointer; axis
+                        ;; recognizers can trim the first diagonal delta.
+                        (when @carry-pos
+                          (let [^ui/Offset touch (or @carry-touch (.-globalPosition details))
+                                [gx gy] @carry-grab]
+                            (reset! carry-pos [(- (.-dx touch) gx) (- (.-dy touch) gy)]))))
+           carry-end (fn [_]
+                       (when-let [[x y] @carry-pos] (begin-glide! x y))
+                       (reset! carry-tracker nil)
+                       (reset! carry-pos nil))
+           carry-cancel (fn []
+                          ;; The losing axis can cancel before the other starts.
+                          ;; Only cancel an accepted carry here.
+                          (when-let [[x y] @carry-pos]
+                            (stop-glide!)
+                            (set-position! x y)
+                            (reset! carry-tracker nil)
+                            (reset! carry-pos nil))
+                          nil)
+           erase-at! (fn [context ^ui/Offset global-position ^ui/Offset previous-position]
+                       (let [offset (content-scroll-offset context)
+                             px (.-dx global-position)
+                             py (+ (.-dy global-position) offset)
+                             hit-ids (into []
+                                           (filter (fn [id]
+                                                     (and (= (ink-page context) (.read store id "page"))
+                                                          (let [points (.strokePoints store id)
+                                                                shift (.offsetForPoints (layout/DrawingLayout.forController (scroll-controller-for context)) points)]
+                                                            (if (instruments/instrumentIsText (.read store id "color"))
+                                                              (text-ink/textDrawingHit points phone-width px (- py shift)
+                                                                (or (.read store id "title") "") (.read store id "color")
+                                                                (double (or (.read store id "drawingTextWidth") 240.0)))
+                                                              (stroke-hit? points phone-width px (- py shift)))))))
+                                           (.ids store (.strokesQuery store)))]
+                         (when (seq hit-ids)
+                           (.eraseStrokes store (into-array hit-ids)))
+                         (checkbox/eraseTaskCheckmarks store (screen-name context) global-position .previous previous-position)
+                         nil))
+           handle-start (fn [^m/LongPressStartDetails details]
+                          ;; the pen touches down — let the finger feel it
+                          (haptics/Haptics.vibrate haptics/HapticsType.medium)
+                          (let [context (current-context)
+                                dot-color (keyword (.-penColor store))
+                                ^ui/Offset touch (.-globalPosition details)
+                                ^ui/Offset local (.-localPosition details)
+                                ^ui/Offset gp (ui/Offset (- (.-dx touch) (- (.-dx local) grab-radius))
+                                                        (- (.-dy touch) (- (.-dy local) grab-radius)))
+                                ;; LongPressStart reports the original down point.
+                                ;; Ignore pre-activation drift instead of applying it
+                                ;; as a sudden jump on the first drawing update.
+                                ^ui/Offset activation-touch (or @carry-touch touch)
+                                grab-offset [(- (.-dx activation-touch) (.-dx gp))
+                                             (- (.-dy activation-touch) (.-dy gp))]
+                                [nx cy] (content-point gp context (name dot-color))
+                                finger [(.-dx gp) (.-dy gp)]]
+                            (cond
+                              (instruments/instrumentIsText (name dot-color))
+                              (do (reset! palette-open? false)
+                                  (ink/startTextAt ctx gp))
+                              (instruments/instrumentIsEraser (name dot-color))
+                              (do (reset! in-progress {:screen context :erasing? true :finger finger :grab-offset grab-offset})
+                                  (erase-at! context gp gp))
+                              :else (let [writer (.beginStroke store (ink-page context) (name dot-color) nx cy)]
+                                (reset! in-progress {:screen context :color dot-color :points [nx cy]
+                                                     :id (.-id writer) :writer writer
+                                                     :finger finger :grab-offset grab-offset})))))
+           handle-move (fn [^m/LongPressMoveUpdateDetails details]
+                         (when-let [{:keys [screen erasing? color grab-offset finger writer]} @in-progress]
+                           (let [^ui/Offset touch (.-globalPosition details)
+                                 ^ui/Offset gp (ui/Offset (- (.-dx touch) (first grab-offset))
+                                                         (- (.-dy touch) (second grab-offset)))]
+                             ;; Keep the original grab point under the finger.
+                             (swap! in-progress assoc :finger [(.-dx gp) (.-dy gp)])
+                             (if erasing?
+                               (erase-at! screen gp (ui/Offset (first finger) (second finger)))
+                               (let [[nx cy] (content-point gp screen (name color))]
+                                 (.append ^native/StrokeWriter writer nx cy)
+                                 (swap! in-progress update :points conj nx cy))))))
+           handle-end (fn [_]
+                        (when-let [{:keys [writer finger]} @in-progress]
+                          (when writer (.finish ^native/StrokeWriter writer))
+                          ;; the pen stays where the stroke ended
+                          (when-let [[fx fy] finger]
+                            (set-position! fx fy)))
+                        (reset! in-progress nil))]
+     :managed [ticker (scheduler/Ticker glide-tick!) :dispose (doto .stop .dispose)
+               ink-cache (cache/StrokeCache .owner store) :dispose nil]
+     :let [_ (reset! glide-ticker ticker)]
+     (instruments/CursorPlacementTarget
+      .onKeyboardShift (fn [dy]
+                         (when (instruments/instrumentIsText (.-penColor store))
+                           (stop-glide!)
+                           (let [[cx cy] (or @dot-position
+                                             [(- phone-width 32.0 half grip-x)
+                                              (- phone-height bottom-inset 32.0 half grip-y)])]
+                             (set-position! cx (+ cy dy))))
+                         nil)
+      .onPlace (fn [^ui/Offset point double-tap?]
+                 (when (and (nil? @in-progress) (nil? @carry-pos) (nil? @carry-touch) (not @palette-open?)
+                            (not (and (= @page-index 0) (pos? (.-expandedId store)))))
+                   (let [[cx cy] (if @dot-position (clamp-center @dot-position)
+                                   [(- phone-width 32.0 half grip-x)
+                                    (- phone-height bottom-inset 32.0 half grip-y)])
+                         dx (- (.-dx point) cx)
+                         dy (- (.-dy point) cy)]
+                     (if double-tap?
+                       (do
+                         (stop-glide!)
+                         ;; A placement ends any lingering pad fade at its old
+                         ;; location instead of carrying that fade to the tap.
+                         (swap! placement-generation inc)
+                         (set-position! (.-dx point) (.-dy point)))
+                       (when (<= (+ (* dx dx) (* dy dy)) (* grab-radius grab-radius))
+                         (stop-glide!)
+                         (reset! palette-open? true)))))
+                 nil))
+     (m/Stack
+      .children
+      [(f/widget
+        (df/widget store [['?stroke df/Attribute.kind "stroke" false]
+                          ['?stroke df/Attribute.page '?page]
+                          ['?stroke df/Attribute.inMainList '?main]
+                          ['?stroke df/Attribute.color '?color]]
+                   (fn [heads]
+                     (df/widget store [['?part df/Attribute.kind "stroke-part" false]
+                                       ['?part df/Attribute.parent '?stroke]
+                                       ['?part df/Attribute.points '?points]
+                                       ['?part df/Attribute.part '?index]]
+                                (fn [parts]
+                                  (.sync ink-cache parts)
+                                  (cache/withStrokeStyles store ink-cache (fn []
+                                  (f/widget
+                                   :watch [page-idx page-index day-context calendar-day day-frame calendar-day-transition
+                                           grid-origin calendar-grid-offset]
+                                   :let [day-opacity (if day-frame (.-opacity ^calendar/CalendarDayTransition day-frame) 0.0)
+                                         strokes (strokes-by-screen ink-cache heads)
+                                         pages (page-controller)
+                                         home (scroll-controller-for :home)
+                                         regular (scroll-controller-for :my-list)
+                                         grid (scroll-controller-for :calendar)
+                                         day (when day-context (scroll-controller-for day-context))]
+                                   (f/widget
+                                    :watch [ip in-progress carry carry-pos open? palette-open?
+                                            _ (m/Listenable.merge [pages home regular grid day])]
+                                    :let [p (page-position pages page-idx)
+                                          active-context (case page-idx 0 :home 1 :main-list (or day-context :calendar))
+                                          active-offset (case page-idx 0 (scroll-offset home) 1 (scroll-offset regular)
+                                                          (if day-context (scroll-offset day) (+ grid-origin (scroll-offset grid))))]
+                                    (m/SizedBox.expand)
+                                    (ink/DrawingActionTarget
+                                     .store store
+                                     .contextName (if (= active-context :main-list) (str "main/" today) (screen-name active-context))
+                                     .canvasWidth phone-width
+                                     .scrollOffset (double active-offset)
+                                     .scrollController (case page-idx 0 home 1 regular (if day-context day grid))
+                                     .layout (layout/DrawingLayout.forController (case page-idx 0 home 1 regular (if day-context day grid)))
+                                     .enabled (and (nil? ip) (nil? carry) (not open?)
+                                                   (zero? (.-expandedId store))
+                                                   (< (abs (- p page-idx)) 0.001)
+                                                   (or (nil? day-context) (and (>= day-opacity 0.999)
+                                                                               (.-isFullScreen ^calendar/CalendarDayTransition day-frame))))
+                                     .strokes (into-array
+                                               (map (fn [stroke]
+                                                      (ink/EditableDrawing .id (:id stroke)
+                                                                           .instrument (name (:color stroke))
+                                                                           .points (:points stroke)
+                                                                           .text (.-text ^cache/StrokeGeometry (:geometry stroke))
+                                                                           .textWidth (.-textWidth ^cache/StrokeGeometry (:geometry stroke))
+                                                                           .scale (.-strokeScale ^cache/StrokeGeometry (:geometry stroke))))
+                                                    (get strokes active-context))))
+                                    (m/CustomPaint .key (m/ValueKey "page-ink")
+                                                   .painter (make-painter
+                                                             (concat
+                                                              [{:strokes (get strokes :home) :ip (when (= (:screen ip) :home) ip)
+                                                                :x (* (- 0 p) phone-width) :y (scroll-offset home)}
+                                                               {:strokes (get strokes :main-list) :ip (when (= (:screen ip) :my-list) ip)
+                                                                :layout (layout/DrawingLayout.forController regular)
+                                                                :x (* (- 1 p) phone-width) :y (scroll-offset regular)}]
+                                                              (when day-context
+                                                                (map (fn [^calendar/CalendarDayPage page]
+                                                                       (let [screen (.-contextName page)]
+                                                                         {:strokes (get strokes screen) :ip (when (= (:screen ip) screen) ip)
+                                                                          :x (* (- 2 p) phone-width)
+                                                                          :y (scroll-offset (scroll-controller-for screen))
+                                                                          :layout (layout/DrawingLayout.forController (scroll-controller-for screen))
+                                                                          :opacity (if day-frame 1.0 0.0)
+                                                                          :transition (when day-frame (.pageFrame ^calendar/CalendarDayTransition day-frame page))}))
+                                                                     (if day-frame (.pagesFor ^calendar/CalendarDayTransition day-frame day-context)
+                                                                         [(calendar/CalendarDayPage day-context 0.0)]))))
+                                                             phone-width)))))))))))
+       (foreground/ScreenTopFade)
+       ;; The friend portal is painted above this tool and blurs it naturally.
+       ;; Keep its position, but block interactions until the friend view closes.
+       (f/widget
+        (df/widget store [[0 df/Attribute.color '?color]
+                          [0 df/Attribute.parent '?parent]]
+                   (fn [settings-rows]
+                     (f/widget
+                      :watch [ip in-progress
+                              carry carry-pos
+                              position dot-position
+                              placement placement-generation
+                              open? palette-open?
+                              page-idx page-index]
+                      :let [friend-open? (and (= page-idx 0) (pos? (.-expandedId store)))
+                            dot-color (keyword (df/field (first settings-rows) df/Attribute.color))
+                            [cx cy] (cond
+                                      (some? carry) carry
+                                      (some? (:finger ip)) (:finger ip)
+                                      (some? position) (clamp-center position)
+                                      :else [(- phone-width 32.0 half grip-x)
+                                             (- phone-height bottom-inset 32.0 half grip-y)])
+                            left (- cx grab-radius)
+                            top (- cy grab-radius)
+                            show-picker? (and open? (nil? ip) (not friend-open?))]
+                      (m/IgnorePointer .key (m/ValueKey "instrument-access") .ignoring friend-open?)
+                      (m/ExcludeSemantics .excluding friend-open?)
+                      (m/SizedBox.expand)
+                      (m/Stack)
+                      .children
+                      [(m/Positioned.fill
+                        .child (instruments/InstrumentPicker
+                                .center (m/Offset cx cy)
+                                .instrument (name dot-color)
+                                .open show-picker?
+                                .onChanged (fn [color] (.setColor store color))
+                                .onClose (fn [] (reset! palette-open? false) nil)))
+                       (f/widget
+                        (m/Positioned .left left .top top)
+                        (instruments/HeldInstrument
+                         .key (m/ValueKey placement)
+                         .instrument (name dot-color)
+                         .showInstrument (not show-picker?)
+                         .showHolder show-picker?
+                         .engaged (or (some? carry) (some? ip))
+                         .onTap (fn [] (stop-glide!) (swap! palette-open? not) nil)
+                         .gestureBuilder (fn [child]
+                          (f/widget
+                           ;; Keep the active grab attached to its first finger.
+                           (m/Listener
+                            .behavior m/HitTestBehavior.translucent
+                            .onPointerDown (fn [^gestures/PointerDownEvent event]
+                                             (when (nil? @carry-pointer)
+                                               (stop-glide!)
+                                               (reset! carry-pointer (.-pointer event))
+                                               (reset! carry-touch (.-position event))
+                                               (reset! carry-tracker (gestures/VelocityTracker.withKind (.-kind event)))
+                                               (.addPosition ^gestures/VelocityTracker @carry-tracker
+                                                             (.-timeStamp event) (.-position event))) nil)
+                            .onPointerMove (fn [^gestures/PointerMoveEvent event]
+                                             (when (= @carry-pointer (.-pointer event))
+                                               (reset! carry-touch (.-position event))
+                                               (when-let [^gestures/VelocityTracker tracker @carry-tracker]
+                                                 (.addPosition tracker (.-timeStamp event) (.-position event)))) nil)
+                            .onPointerUp (fn [^gestures/PointerUpEvent event]
+                                           (when (= @carry-pointer (.-pointer event))
+                                             (when-let [^gestures/VelocityTracker tracker @carry-tracker]
+                                               (.addPosition tracker (.-timeStamp event) (.-position event)))
+                                             (reset! carry-pointer nil)
+                                             (reset! carry-touch nil)) nil)
+                            .onPointerCancel (fn [^gestures/PointerCancelEvent event]
+                                               (when (= @carry-pointer (.-pointer event))
+                                                 (reset! carry-pointer nil)
+                                                 (reset! carry-touch nil)
+                                                 (carry-cancel)
+                                                 (reset! carry-tracker nil)) nil))
+                           (m/GestureDetector
+                            .key (m/ValueKey "tool-control")
+                            .behavior m/HitTestBehavior.translucent
+                            .dragStartBehavior gestures/DragStartBehavior.down
+                            ;; Axis recognizers win carries against the scrollable below,
+                            ;; while each callback still tracks the finger in both axes.
+                            .onVerticalDragStart carry-start
+                            .onVerticalDragUpdate carry-move
+                            .onVerticalDragEnd carry-end
+                            .onVerticalDragCancel carry-cancel
+                            .onHorizontalDragStart carry-start
+                            .onHorizontalDragUpdate carry-move
+                            .onHorizontalDragEnd carry-end
+                            .onHorizontalDragCancel carry-cancel
+                            ;; With ribbons open, only the grip accepts these gestures.
+                            ;; Ribbons hide during a stroke and return on release.
+                            .onLongPressStart handle-start
+                            .onLongPressMoveUpdate handle-move
+                            .onLongPressEnd handle-end
+                            .onLongPressCancel (fn [] (handle-end nil) nil))
+                           child))))]))))]))))
+
+
+(defn view [^native/IcareStore store]
+  (calendar/TodayTasks .onDayChanged (fn [date] (.ensureMainListDay store date))
+                       .builder (fn [date] (view-for-date store date))))

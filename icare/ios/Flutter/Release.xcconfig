@@ -1,0 +1,7 @@
+#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"
+#include "Generated.xcconfig"
+
+// Datafriend C entry points are looked up by Dart FFI at runtime.
+// Keep native exports available in release builds.
+DEAD_CODE_STRIPPING = NO
+STRIP_STYLE = non-global

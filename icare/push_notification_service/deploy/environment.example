@@ -1,0 +1,7 @@
+PNS_PORT=7780
+PNS_LITTLEBEAR_HOST=127.0.0.1
+PNS_LITTLEBEAR_PORT=7777
+PNS_AUDIENCE=icare-push-v1
+PNS_ADDRESS_KEY=/etc/icare-push/address.key
+PNS_STATE=/var/lib/icare-push/state.sqlite
+GOOGLE_APPLICATION_CREDENTIALS=/etc/icare-push/service-account.json

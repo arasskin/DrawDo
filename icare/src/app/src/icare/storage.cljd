@@ -1,0 +1,39 @@
+(ns icare.storage
+  (:require ["package:native_datafriend/icare_store.dart" :as native]
+            ["package:native_datafriend/datafriend_session.dart" :as data]
+            ["package:path_provider/path_provider.dart" :as path]
+            ["dart:io" :as io]
+            [icare.migrate-v2 :as migration]
+            ["package:cljd_icare/view_state.dart" :as navigation]
+            [icare.ui.drawing :as drawing]))
+
+(defn ^Future open! []
+  (let [documents (.-path ^io/Directory (await (path/getApplicationDocumentsDirectory)))
+        directory (str documents "/native-datafriend-v1")
+        owner-directory (str directory "/owner")
+        identity (native/LittlebearIdentity.open "icare.datafriend.owner.v1")]
+    (try
+      (let [store (native/IcareStore owner-directory (.-namespace identity))]
+        (try
+          (case (.-version store)
+            0 (.initialize store)
+            1 (migration/import! store owner-directory)
+            2 (migration/import! store owner-directory)
+            3 (.upgradeCalendar store)
+            4 (.upgradeCalendar store)
+            5 (.upgradeCalendar store)
+            6 (.upgradeNotifications store)
+            7 (.upgradeHearts store)
+            8 nil
+            (throw (Exception "Database was created by a newer app version.")))
+          (.load navigation/viewState (str documents "/view-state.json"))
+          (drawing/restore-navigation!)
+          (let [friend (.-friendId navigation/viewState)
+                valid? (and (= 0 (.-page navigation/viewState)) (= "friend" (.read store friend "kind")))]
+            (.expand store (if valid? friend 0))
+            (when-not valid? (.rememberFriend navigation/viewState 0)))
+          (let [datafriend-session (data/DataFriend store identity directory)]
+            (.start datafriend-session)
+            datafriend-session)
+          (catch dynamic e (.close store) (throw e))))
+      (catch dynamic e (.close identity) (throw e)))))

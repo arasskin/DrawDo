@@ -1,0 +1,102 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# ClojureDart
+.cpcache/
+.clojuredart/
+lib/cljd-out/
+test/cljd-out/
+/.metadata
+/.nrepl-port
+/.gitattributes
+/analysis_options.yaml
+
+# Mine
+/.clj-kondo/
+/.nrepl-port
+# Retained local data from earlier app versions.
+/data/
+
+# Magit
+/lib/*
+!/lib/datafriend_widgets.dart
+!/lib/calendar_screen.dart
+!/lib/calendar_day_preview.dart
+!/lib/day_scroll_controller.dart
+!/lib/view_state.dart
+!/lib/instrument_picker.dart
+!/lib/friend_view_overlay.dart
+!/lib/task_checkbox.dart
+!/lib/task_actions.dart
+/linux/
+/macos/
+/web/
+/windows/
+/REPL.lock
+/.lsp/
+/do-do-online-firebase-adminsdk-fbsvc-809d342389.json
+/ios/build/
+
+# App interaction surfaces
+!/lib/drawing_actions.dart
+!/lib/friend_editor.dart
+!/lib/keyboard_swipe_dismiss.dart
+!/lib/app_notice.dart
+!/lib/drawing_cache.dart
+
+!/lib/drawing_layout.dart
+
+!/lib/firebase_options.dart
+!/lib/fcm_registration.dart
+
+!/lib/notification_navigation.dart
+
+!/lib/task_drag.dart
+
+!/lib/friend_icons.dart
+
+# Keep all handwritten top-level Dart sources; cljd-out remains generated.
+!/lib/*.dart

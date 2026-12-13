@@ -1,0 +1,5 @@
+{:paths ["src/app/src"]
+ :deps {tensegritics/clojuredart {:git/url "https://github.com/tensegritics/ClojureDart.git"
+                                  :sha "4ee792f3044589c96b019c2a86db9b23f1b283ab"}}
+ :cljd/opts {:kind :flutter :main icare.core}
+ :aliases {:cljd {:main-opts ["-m" "cljd.build"]}}}

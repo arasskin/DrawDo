@@ -1,0 +1,36 @@
+(ns icare.migrate-v2
+  "Upgrade-only import of the previous native EDN records. Not a runtime model."
+  (:require ["package:native_datafriend/v2_import.dart" :as migration]
+            [cljd.edn :refer [read-string]]))
+
+(defn import! [store directory]
+  (let [importer (migration/V2Import store directory)
+        records (read-string (.records importer))
+        config (get records :global/config)
+        order (:config/todo-list-order config)
+        order-index (zipmap order (range))]
+    (doseq [[entity attrs] records]
+      (cond
+        (contains? attrs :task/title)
+        (.task importer (str entity) (:task/title attrs) (boolean (:task/completed attrs))
+               (get order-index entity (count order)) (boolean (:task/is-add-task? attrs)))
+
+        (contains? attrs :querido/pub-key)
+        (.friend importer (str entity) (:querido/name attrs) (:querido/asset attrs)
+                 (:querido/pub-key attrs) (double (or (:position/x attrs) 130)) (double (or (:position/y attrs) 260)))
+
+        (contains? attrs :stroke/screen)
+        (.stroke importer (str entity)
+                 (let [s (:stroke/screen attrs)] (if (keyword? s) (name s) s))
+                 (name (:stroke/color attrs)) (into-array (:stroke/points attrs)))))
+    (doseq [[entity attrs] records]
+      (when (contains? attrs :like/liked)
+        (.preference importer (str entity) "" (boolean (:like/liked attrs)) -1)))
+    (doseq [[_ attrs] records]
+      (when-let [task-order (:querido/task-order attrs)]
+        (doseq [[index key] (map-indexed vector task-order)]
+          (.preference importer (str key) (:querido/pub-key attrs)
+                       (boolean (get-in records [key :like/liked])) index))))
+    (.finish importer (name (or (:config/dot-color config) :black))
+             (some-> (:config/expanded-querido config) str)
+             (into-array (:config/animated-assets config)))))

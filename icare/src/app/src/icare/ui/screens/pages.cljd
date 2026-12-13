@@ -1,0 +1,28 @@
+(ns icare.ui.screens.pages
+  (:require ["package:flutter/material.dart" :as m]
+            ["package:cljd_icare/view_state.dart" :as navigation]
+            ["package:cljd_icare/calendar_screen.dart" :as calendar]
+            [icare.ui.screens.pages.queridos.base :as queridos]
+            [icare.ui.screens.pages.list.base :as list]
+            [icare.ui.drawing :as drawing]
+            ["package:native_datafriend/datafriend_session.dart" :as data]
+            [cljd.flutter :as f]))
+
+(defn view [^data/DataFriend datafriend-session]
+  (f/widget
+   (m/PageView
+    ;; the drawing overlay derives its screen context (:home vs :my-list) from
+    ;; which page is showing, and watches this controller to slide drawings
+    ;; horizontally along with the page swipe
+    .controller (drawing/page-controller)
+    .onPageChanged (fn [idx] (when-let [focus (.-primaryFocus m/FocusManager.instance)] (.unfocus focus)) (reset! drawing/page-index idx) (.rememberPage navigation/viewState idx) nil)
+    .children [(queridos/view datafriend-session)
+               (list/view (.-mine datafriend-session))
+               (calendar/CalendarScreen .store (.-mine datafriend-session)
+                                        .viewState navigation/viewState
+                                        .scrollController (drawing/scroll-controller-for :calendar)
+                                        .dayScrollOffset drawing/calendar-day-scroll-offset
+                                        .onGridOffsetChanged (fn [offset] (reset! drawing/calendar-grid-offset offset) nil)
+                                        .onDayTransitionChanged (fn [frame] (reset! drawing/calendar-day-transition frame) nil)
+                                        .onDayChanged (fn [date] (reset! drawing/calendar-day (when date (str "calendar/" date))) nil)
+                                        .taskListBuilder (fn [date header] (list/day-view-with-header (.-mine datafriend-session) date true header)))])))

@@ -1,0 +1,80 @@
+(ns icare.core
+  (:require ["package:flutter/material.dart" :as m]
+            ["package:google_fonts/google_fonts.dart" :as gf]
+            ["package:flutter/services.dart" :as services]
+            ["package:haptic_feedback/haptic_feedback.dart" :as haptics]
+            [cljd.flutter :as f]
+            [icare.storage :as storage]
+            [icare.ui :as ui]))
+
+;;A release build has no console attached, so a boot that stalls can only tell
+;;you what it managed to reach. Each step names itself here and the loading
+;;screen shows it, which turns "stuck on Loading..." into "stuck opening the
+;;database".
+(defonce boot-progress (atom "starting"))
+
+(defn- boot-step! [label]
+  (prn "Boot:" label)
+  (reset! boot-progress label))
+
+(defn main []
+  (await (m/WidgetsFlutterBinding.ensureInitialized))
+  (await (haptics/Haptics.canVibrate))
+  (services/SystemChrome.setEnabledSystemUIMode services/SystemUiMode.edgeToEdge)
+  (f/run
+   (m/MaterialApp
+    .title "iCare"
+    .debugShowCheckedModeBanner false
+    .theme (m/ThemeData
+              .colorScheme (m/ColorScheme.light
+                            .surface m/Colors.white
+                            .background m/Colors.white)
+              .textTheme (gf/GoogleFonts.getTextTheme "Dekko")))
+   .home
+   (m/AnnotatedRegion
+    .value (services/SystemUiOverlayStyle
+            ;;android settings
+            .systemNavigationBarColor m/Colors.transparent
+            .systemNavigationBarIconBrightness services/Brightness.dark
+            .systemNavigationBarContrastEnforced false
+            .statusBarColor m/Colors.transparent
+            .statusBarIconBrightness services/Brightness.dark))
+   (m/Scaffold
+    ;; .backgroundColor (m/Color 0xFFE8F5E9)
+    .resizeToAvoidBottomInset false) ;;we handle this manually by scrolling to make our text fields visible
+   .body
+   (f/widget
+    ;;Nothing in this chain used to be caught, so any failure left the app on
+    ;;"Loading..." forever with no way to tell a slow await from a dead one —
+    ;;which is all a release build could show you.
+    :watch [booted (try
+                     (do
+                       (boot-step! "opening native Datafriend")
+                       (await (storage/open!)))
+                     (catch dynamic e st
+                       (prn "BOOT FAILED:" e)
+                       (prn st)
+                       {:boot-error (str e)}))]
+    :bypass (cond
+              (nil? booted)
+              ;;nested so this rebuilds on progress without re-running the boot
+              ;;future that the outer :watch is subscribed to
+              (f/widget
+               :watch [progress boot-progress]
+               (m/SafeArea)
+               (m/Center)
+               (m/Text (str "Loading...\n" progress)
+                       .textAlign m/TextAlign.center
+                       .style (m/TextStyle .fontSize 15 .color m/Colors.black)))
+
+              (:boot-error booted)
+              (f/widget
+               (m/SafeArea)
+               (m/Padding .padding (m/EdgeInsets.all 24))
+               (m/SingleChildScrollView)
+               (m/Text (str "Startup failed\n\n" (:boot-error booted))
+                       .style (m/TextStyle .fontSize 15 .color m/Colors.black))))
+    (m/SafeArea ;;we handle the top and bottom manually for edge to edge rendering
+     .bottom false
+     .top false)
+    (ui/view booted))))

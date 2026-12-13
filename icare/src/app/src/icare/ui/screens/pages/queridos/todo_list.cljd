@@ -1,0 +1,149 @@
+(ns icare.ui.screens.pages.queridos.todo-list
+  (:require ["package:flutter/material.dart" :as m]
+            ["package:cljd_icare/task_checkbox.dart" :as checkbox]
+            ["package:cljd_icare/task_drag.dart" :as live-drag]
+            ["package:cljd_icare/friend_view_overlay.dart" :as foreground]
+            ["package:cljd_icare/fcm_registration.dart" :as push]
+            [icare.ui.screens.pages.list.base :as task-list]
+            ["package:native_datafriend/icare_store.dart" :as native]
+            ["package:native_datafriend/datafriend_session.dart" :as data]
+            [icare.ui.drawing :as drawing]
+            ["package:cljd_icare/datafriend_widgets.dart" :as df]
+            [icare.ui.screens.pages.shared :refer [task-text-style get-phone-measurements]]
+            [icare.ui.screens.pages.queridos.shared :refer [home-icon-asset home-icon-title animated-sliver-fade]]
+            [cljd.flutter :as f]))
+
+(def task-padding task-list/task-padding)
+
+(defn task-content [^native/IcareStore ours ^native/IcareStore theirs owner id heart-key]
+  (f/widget
+   (df/widget theirs [[id df/Attribute.title '?title]
+                     [id df/Attribute.done '?done]]
+             (fn [rows]
+               (df/widget ours [['?preference df/Attribute.kind "preference" false]
+                               ['?preference df/Attribute.id heart-key false]
+                               ['?preference df/Attribute.owner owner false]
+                               ['?preference df/Attribute.liked '?liked]]
+                         (fn [likes]
+                           (f/widget
+                            :context context
+                            :when (seq rows)
+                            :let [title (df/field (first rows) df/Attribute.title)
+                                  completed (df/field (first rows) df/Attribute.done)
+                                  liked (df/field (first likes) df/Attribute.liked)]
+                            :padding task-padding
+                            (m/Row)
+                            .children
+                            [(f/widget
+                              :padding {:top 2}
+                              (m/IconButton .style task-list/task-button-style .icon (checkbox/StoredTaskCheckbox .store theirs .taskId id .checked completed .filled false) .onPressed nil))
+                             (m/SizedBox .width checkbox/taskTextGap)
+                             (f/widget
+                              :context ctx
+                              :let [style (.merge (.-bodyLarge (.-textTheme (m/Theme.of ctx))) task-text-style)]
+                              (m/SizedBox .width 200)
+                              (m/InputDecorator .baseStyle style
+                                                .decoration (m/InputDecoration .border m/InputBorder.none))
+                              (m/Text title .maxLines nil .style style
+                                            .strutStyle (m/StrutStyle.fromTextStyle style .forceStrutHeight true)))
+                             (foreground/FriendHeartButton .liked (boolean liked)
+                                                           .onPressed (fn []
+                                                                        (.toggleLike ours heart-key owner)
+                                                                        (when-not liked
+                                                                          (push/FcmRegistrationHost.requestPermission context))))])))))))
+
+(defn task-view [^native/IcareStore ours ^native/IcareStore theirs owner id task-key]
+  (f/widget
+   :key id
+   (task-content ours theirs owner id task-key)))
+
+(defn insertion-row [^native/IcareStore theirs id]
+  ;; Mirror the owner's blank entry (and live draft), without editing controls.
+  ;; Matching row geometry keeps their freehand ink aligned as well.
+  (f/widget
+   :key id
+   (df/widget theirs [[id df/Attribute.title '?title]]
+              (fn [rows]
+                (f/widget
+                 :context ctx
+                 :let [style (.merge (.-bodyLarge (.-textTheme (m/Theme.of ctx))) task-text-style)
+                       title (or (df/field (first rows) df/Attribute.title) "")]
+                 :padding task-padding
+                 (m/Semantics .label "Friend's insertion row" .readOnly true)
+                 (m/IgnorePointer)
+                 (m/Row .children
+                        [(f/widget
+                          :padding {:top 2}
+                          (m/IconButton .style task-list/task-button-style
+                                        .icon (checkbox/TaskCheckbox .placeholder true .filled false)
+                                        .onPressed nil))
+                         (m/SizedBox .width checkbox/taskTextGap)
+                         (m/SizedBox .width (if (empty? title) 56.0 200.0)
+                                    .child (m/InputDecorator .baseStyle style
+                                                             .decoration (m/InputDecoration .border m/InputBorder.none)
+                                                             .child (m/Text (if (empty? title) " " title) .style style
+                                                                               .strutStyle (m/StrutStyle.fromTextStyle style .forceStrutHeight true))))]))))))
+
+(defn view [^data/DataFriend datafriend-session friend-id]
+  (f/widget
+   :key friend-id
+   :context ctx
+   :get [:icon-transition-controller :expanded-icon-atom]
+   :let [store (.-mine datafriend-session)
+         owner (.read store friend-id "owner")
+         remote (.friend datafriend-session owner)
+         title (.read store friend-id "name")
+         {:keys [image-coords text-coords]} @expanded-icon-atom
+         image-destination ^m/Offset (:position image-coords)
+         title-destination ^m/Offset (:position text-coords)
+         title-size ^m/Size (:size text-coords)
+         curved (m/CurvedAnimation .parent icon-transition-controller .curve m/Curves.easeInSine)
+         t (.drive curved (m/Tween .begin 0.0 .end 1.0))
+         scroll-controller (drawing/scroll-controller-for owner)]
+   :bind {:scroll-controller scroll-controller :image-coords image-coords :text-coords text-coords}
+   :let [title-widget (f/widget
+                       (m/IgnorePointer)
+                       (m/SizedBox .width (.-width title-size) .height (.-height title-size))
+                       (home-icon-title title))
+         image-widget (f/widget
+                       (m/IgnorePointer)
+                       (home-icon-asset (.read store friend-id "asset")))]
+   (df/widget remote [['?task df/Attribute.kind "task" false]
+                     ['?task df/Attribute.order '?order]
+                     ['?task df/Attribute.group '?group]
+                     ['?task df/Attribute.inMainList true false]
+                     ['?task df/Attribute.id '?key]]
+             (fn [rows]
+               (f/widget
+                (m/Stack .children
+                         [(foreground/FriendContent .store remote
+                           .child (live-drag/FriendTaskDrag .store remote .scrollController scroll-controller
+                            .dragBuilder (fn [id]
+                                           (f/widget
+                                            :watch [_ icon-transition-controller]
+                                            (m/Opacity .opacity (.transform (m/Interval 0.3 1.0 .curve m/Curves.easeInOut) (.-value icon-transition-controller)))
+                                            (if (= "add" (.read remote id "group"))
+                                              (insertion-row remote id)
+                                              (task-view store remote owner id (.read remote id "id")))))
+                            .child (f/widget
+                                     :context list-ctx
+                                     :let [{:keys [notch-height phone-height]} (get-phone-measurements list-ctx)]
+                                     (m/CustomScrollView .anchor (/ (+ notch-height 40) phone-height) .controller scroll-controller .physics (m/AlwaysScrollableScrollPhysics)
+                                              .slivers [(f/widget
+                                                         (animated-sliver-fade .controller icon-transition-controller)
+                                                         (live-drag/FriendTaskReorderableList
+                                                          .taskIds (map df/entityId rows) .scrollController scroll-controller
+                                                          .itemBuilder (fn [_ index]
+                                                                       (let [row (nth rows index) id (df/entityId row)]
+                                                                         (live-drag/FriendTaskDragRow .key (m/ValueKey id) .taskId id
+                                                                           .child (if (= "add" (df/field row df/Attribute.group))
+                                                                                    (insertion-row remote id)
+                                                                                    (task-view store remote owner id (df/field row df/Attribute.id))))))))
+                                                        (m/SliverToBoxAdapter .child (m/SizedBox .height 400))]))))
+                          (m/Transform.translate .offset title-destination
+                                                 .child (f/widget :watch [_ icon-transition-controller]
+                                                                  (m/Opacity .opacity (- 1.0 (* 0.6 (.-value t)))) title-widget))
+                          (m/Transform.translate .offset image-destination
+                                                 .child (f/widget :watch [_ icon-transition-controller]
+                                                                  (m/Opacity .opacity (- 1.0 (* 0.6 (.-value t)))) image-widget))])))
+             .orderBy df/Attribute.order)))
