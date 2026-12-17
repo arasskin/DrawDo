@@ -59,7 +59,7 @@ def native():
 timed('native',native)
 
 def java():
-    files=sorted((app/'android/java').rglob('*.java'))+sorted((root/'datafriend/platform/android/src/main/java').rglob('*.java'))
+    files=sorted((app/'android/java').rglob('*.java'))+[root.parent / "turtle_software" / 'datafriend/IdentityStore.java']
     for module in ['text_buffers', 'accessible_ui']:
         files += sorted((root/module/'android/java').rglob('*.java'))
     digest=fingerprint(files,str(java_home)+str(android_jar))
@@ -89,13 +89,15 @@ timed('resources',resources)
 apk=build/'DrawDo.apk'
 def package():
     libs=[build/'native/libdrawdo.so',build/'native/datafriend/libdatafriend.so']
-    inputs=[build/'resources.apk',build/'dex/classes.dex',*libs]
+    art=[root/'icare/assets/fonts/Dekko-Regular.ttf',root/'icare/assets/fonts/Dekko-OFL.txt',root/'friends-app/assets/art.bin']
+    inputs=[build/'resources.apk',*art,build/'dex/classes.dex',*libs]
     digest=fingerprint(inputs)
     stamp=build/'package.stamp'
     if not stale(stamp,digest) and apk.exists():return
     unsigned=build/'unsigned.apk';shutil.copyfile(build/'resources.apk',unsigned)
     stripped=build/'stripped';stripped.mkdir(exist_ok=True)
     with zipfile.ZipFile(unsigned,'a') as z:
+        for resource in art:z.write(resource, 'assets/'+resource.name,compress_type=zipfile.ZIP_DEFLATED)
         z.write(build/'dex/classes.dex','classes.dex',compress_type=zipfile.ZIP_DEFLATED)
         for p in libs:
             target=stripped/p.name;shutil.copyfile(p,target)

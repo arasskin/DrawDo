@@ -1,6 +1,6 @@
 #define _DARWIN_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
-#include "model.h"
+#include "planner.h"
 #include "datafriend/network.h"
 #include <poll.h>
 #include <time.h>
@@ -17,8 +17,8 @@ static uint64_t now(void) {
   clock_gettime(CLOCK_MONOTONIC, &t);
   return (uint64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
 }
-static void sync_until(df_network *writer, df_network *reader, todo_model *m, size_t count,
-                       const char *title, float size, uint32_t color, bool done) {
+static void sync_until(df_network *writer, df_network *reader, task_query *tasks, size_t count,
+                       const char *title, bool done) {
   uint64_t deadline = now() + 15000000;
   df_network *networks[] = {writer, reader};
   bool runnable[] = {true, true};
@@ -26,12 +26,16 @@ static void sync_until(df_network *writer, df_network *reader, todo_model *m, si
     for (size_t i = 0; i < 2; ++i)
       if (networks[i] && runnable[i])
         df_network_pump(networks[i], 1500);
-    CHECK(!m->error[0] && todo_mount(m, 1));
-    todo_row *row = m->ids.count ? todo_find(m, m->ids.data[0]) : NULL;
+    const df_entities *ids = task_ids(tasks);
+    CHECK(ids);
+    bool checked = false;
+    const char *name = NULL;
+    for (size_t i = 0; i < ids->count; i++)
+      if (!task_is_adder(tasks, ids->data[i]))
+        name = task_read(tasks, ids->data[i], &checked);
     if ((!writer || df_network_settled(writer)) && df_network_settled(reader) &&
-        m->ids.count == count && m->style.checkbox_size == size &&
-        m->style.checkbox_color == color &&
-        (!count || (row && !strcmp(ct_bytes_string(&row->title), title) && row->done == done)))
+        ids->count == count + 1 && task_adder(tasks) &&
+        (!count || (name && !strcmp(name, title) && done == checked)))
       return;
     struct pollfd fds[2];
     df_network_watch watches[2];
@@ -52,9 +56,8 @@ static void sync_until(df_network *writer, df_network *reader, todo_model *m, si
     for (size_t i = 0; i < 2; ++i)
       runnable[i] = fds[i].revents || watches[i].timeout_us <= elapsed;
   }
-  fprintf(stderr, "writer: %s; reader: %s; rows: %zu; style: %g %08x\n",
-          writer ? df_network_error(writer) : "", df_network_error(reader), m->ids.count,
-          m->style.checkbox_size, m->style.checkbox_color);
+  fprintf(stderr, "writer: %s; reader: %s; rows: %zu\n", writer ? df_network_error(writer) : "",
+          df_network_error(reader), task_ids(tasks)->count);
   CHECK(false);
 }
 static void clean(const char *path) {
@@ -84,40 +87,37 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i < 32; ++i)
       snprintf(key + i * 2, 3, "%02x", df_identity_public(identity)[i]);
   }
-  df_store *peer = df_store_open(&(df_options){peer_path, key, DF_ASYNC, 16u << 20}, &error);
+  df_store *peer = df_store_open_scoped(&(df_options){peer_path, key, DF_ASYNC, 16u << 20}, &error);
   CHECK(peer);
-  todo_model replica;
-  CHECK(todo_open(&replica, peer, false));
+  task_query replica = {0};
+  bool dirty = false;
+  CHECK(watch_tasks(&replica, peer, MAIN_TASKS, &dirty));
   df_network *reader = df_network_open(argv[1], (uint16_t)atoi(argv[2]), &error);
   CHECK(reader && df_network_follow(reader, peer, &error));
   if (observe) {
-    sync_until(NULL, reader, &replica, 1, argv[4], 26, 0xf44336ff, false);
-    puts("PASS: Android namespace, task and persisted UI settings received from deployed server");
+    sync_until(NULL, reader, &replica, 1, argv[4], false);
+    puts("PASS: Android namespace, task and insertion row received from deployed server");
   } else {
-    df_store *own = df_store_open(&(df_options){own_path, key, DF_ASYNC, 16u << 20}, &error);
+    df_store *own = df_store_open_scoped(&(df_options){own_path, key, DF_ASYNC, 16u << 20}, &error);
     CHECK(own);
-    todo_model model;
-    CHECK(todo_open(&model, own, true));
-    uint32_t id = todo_add(&model, "Sync task");
+    CHECK(planner_start(own, date_today(), 400, 50));
+    uint32_t id = task_add(own, date_today(), "Sync task");
     CHECK(id);
     df_network *writer = df_network_open(argv[1], (uint16_t)atoi(argv[2]), &error);
     CHECK(writer && df_network_push(writer, own, identity, &error));
-    sync_until(writer, reader, &replica, 1, "Sync task", 26, 0xf44336ff, false);
-    CHECK(todo_title(&model, id, "Renamed over network") && todo_toggle(&model, id));
-    CHECK(todo_set_style(&model, TODO_UI_CHECKBOX_SIZE, df_real(34)));
-    CHECK(todo_set_style(&model, TODO_UI_CHECKBOX_COLOR, df_int(0x2266ccff)));
-    sync_until(writer, reader, &replica, 1, "Renamed over network", 34, 0x2266ccff, true);
-    CHECK(todo_title(&model, id, ""));
-    sync_until(writer, reader, &replica, 0, "", 34, 0x2266ccff, false);
+    sync_until(writer, reader, &replica, 1, "Sync task", false);
+    CHECK(planner_title(own, id, "Renamed over network", true) && task_toggle(own, id, "blue"));
+    sync_until(writer, reader, &replica, 1, "Renamed over network", true);
+    CHECK(planner_title(own, id, "", true));
+    sync_until(writer, reader, &replica, 0, "", false);
     df_network_close(writer);
-    todo_close(&model);
+
     CHECK(df_store_close(own, &error) == DF_OK);
     clean(own_path);
-    puts("PASS: owner push, subscriber updates, task edit/toggle/delete, checkbox size and color "
-         "sync");
+    puts("PASS: owner push, subscriber updates, task edit/toggle/delete");
   }
   df_network_close(reader);
-  todo_close(&replica);
+  unwatch_tasks(&replica, peer);
   CHECK(df_store_close(peer, &error) == DF_OK);
   df_identity_close(identity);
   df_free(error.data);

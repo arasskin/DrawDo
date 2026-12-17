@@ -37,24 +37,34 @@ fail:
   tree->failed = true;
   return false;
 }
-static bool equal(const access_snapshot *a, const access_snapshot *b) {
+static bool same_content(const access_snapshot *a, const access_snapshot *b) {
   if (a->count != b->count || a->strings.size != b->strings.size)
     return false;
   for (size_t i = 0; i < a->count; i++) {
     const access_node *x = &a->nodes[i], *y = &b->nodes[i];
-    if (x->id != y->id || x->flags != y->flags || x->label != y->label || x->value != y->value ||
-        x->bounds.x != y->bounds.x || x->bounds.y != y->bounds.y || x->bounds.w != y->bounds.w ||
-        x->bounds.h != y->bounds.h)
+    if (x->id != y->id || x->flags != y->flags || x->label != y->label || x->value != y->value)
       return false;
   }
   return !a->strings.size || !memcmp(a->strings.data, b->strings.data, a->strings.size);
 }
+static bool same_bounds(const access_snapshot *a, const access_snapshot *b) {
+  for (size_t i = 0; i < a->count; i++) {
+    access_rect x = a->nodes[i].bounds, y = b->nodes[i].bounds;
+    if (x.x != y.x || x.y != y.y || x.w != y.w || x.h != y.h)
+      return false;
+  }
+  return true;
+}
 bool access_end(access_tree *tree) {
   if (tree->failed)
     return false;
-  if (tree->published && equal(&tree->next, &tree->current))
-    return true;
-  if (!platform_accessibility_set(&tree->next))
+  bool content = tree->published && same_content(&tree->next, &tree->current);
+  if (content) {
+    if (same_bounds(&tree->next, &tree->current))
+      return true;
+    if (!platform_accessibility_bounds(&tree->next))
+      return false;
+  } else if (!platform_accessibility_set(&tree->next))
     return false;
   access_snapshot old = tree->current;
   tree->current = tree->next;

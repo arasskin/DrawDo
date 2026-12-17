@@ -109,3 +109,21 @@ bool platform_accessibility_set(const access_snapshot *snapshot) {
     UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, nil);
   return true;
 }
+bool platform_accessibility_bounds(const access_snapshot *snapshot) {
+  NSArray<AccessElement *> *elements = overlay.accessibilityElements;
+  if (!host || elements.count != snapshot->count)
+    return platform_accessibility_set(snapshot);
+  CGFloat scale = host.screen.scale;
+  for (size_t i = 0; i < snapshot->count; i++) {
+    const access_node *node = &snapshot->nodes[i];
+    AccessElement *element = elements[i];
+    if (element.key != node->id)
+      return platform_accessibility_set(snapshot);
+    access_rect b = node->bounds;
+    CGRect frame = UIAccessibilityConvertFrameToScreenCoordinates(
+        CGRectMake(b.x / scale, b.y / scale, b.w / scale, b.h / scale), host);
+    if (!CGRectEqualToRect(element.accessibilityFrame, frame))
+      element.accessibilityFrame = frame;
+  }
+  return true;
+}

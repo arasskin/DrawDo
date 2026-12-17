@@ -1,13 +1,29 @@
-DrawDo
+iCare_Native
     DrawDo/src/main.c
-DrawDo_state
-    DrawDo/src/model.c
-    datafriend/include/datafriend/db.h
-DrawDo_screen
-    DrawDo/src/screen.c
-    DrawDo/src/render/text.c
+iCare_Native_queries
+    DrawDo/src/tasks.c
+    DrawDo/src/layout.h
+    DrawDo/src/layout.c
+    DrawDo/src/pages.c
+    DrawDo/src/planner.c
+    DrawDo/src/ink.c
+    ../turtle_software/datafriend/db.h
+    ../turtle_software/datafriend/range.c
+iCare_Native_UI
+    DrawDo/src/icare_ui.h
+    DrawDo/src/icare_ui.c
+    DrawDo/src/interaction.c
+    DrawDo/src/actions.c
+    DrawDo/src/navigation.c
+    DrawDo/src/home.c
+    DrawDo/src/tools.c
+    ui/ui.c
+    ui/visibility.h
+    ui/visibility.c
+    ui/gpu.c
+    ui/shaders.glsl
     accessible_ui/access.h
 DrawDo_native_events
     native/loop.h
     text_buffers/editor.h
-    datafriend/include/datafriend/network.h
+    ../turtle_software/datafriend/network.h

@@ -1,0 +1,153 @@
+Device,Workload,Implementation,Run,Samples after 20 warmup frames,Stage,Median (ms),95th percentile (ms),Max (ms)
+iPhone 13,"List scroll, first pass",iCare Native,1,100,Scene build,2.384,5.137,6.612
+iPhone 13,"List scroll, first pass",iCare Native,1,100,Metal encoding,0.099,0.155,0.401
+iPhone 13,"List scroll, first pass",iCare Native,1,100,Build + encode,2.485,5.236,6.688
+iPhone 13,"List scroll, first pass",iCare Native,1,100,Callback interval,16.713,17.663,19.837
+iPhone 13,"List scroll, repeat pass",iCare Native,1,100,Scene build,0.867,3.57,4.268
+iPhone 13,"List scroll, repeat pass",iCare Native,1,100,Metal encoding,0.099,0.119,0.202
+iPhone 13,"List scroll, repeat pass",iCare Native,1,100,Build + encode,0.96,3.671,4.37
+iPhone 13,"List scroll, repeat pass",iCare Native,1,100,Callback interval,16.71,17.717,19.253
+iPhone 13,Edit first visible title,iCare Native,1,100,Scene build,2.896,3.734,4.498
+iPhone 13,Edit first visible title,iCare Native,1,100,Metal encoding,0.1,0.118,0.182
+iPhone 13,Edit first visible title,iCare Native,1,100,Build + encode,3.001,3.793,4.602
+iPhone 13,Edit first visible title,iCare Native,1,100,Callback interval,16.743,17.898,21.993
+iPhone 13,Calendar scroll,iCare Native,1,100,Scene build,1.624,4.651,9.228
+iPhone 13,Calendar scroll,iCare Native,1,100,Metal encoding,1.195,1.639,2.684
+iPhone 13,Calendar scroll,iCare Native,1,100,Build + encode,2.912,5.824,10.189
+iPhone 13,Calendar scroll,iCare Native,1,100,Callback interval,16.721,18.136,20.25
+iPhone 13,"Move cursor, no ink",iCare Native,1,100,Scene build,0.185,0.586,1.66
+iPhone 13,"Move cursor, no ink",iCare Native,1,100,Metal encoding,0.054,0.114,0.256
+iPhone 13,"Move cursor, no ink",iCare Native,1,100,Build + encode,0.251,0.681,1.736
+iPhone 13,"Move cursor, no ink",iCare Native,1,100,Callback interval,16.677,17.389,17.613
+iPhone 13,"Move cursor, 16 strokes",iCare Native,1,100,Scene build,0.669,1.537,2.478
+iPhone 13,"Move cursor, 16 strokes",iCare Native,1,100,Metal encoding,0.126,0.256,0.427
+iPhone 13,"Move cursor, 16 strokes",iCare Native,1,100,Build + encode,0.806,1.74,2.879
+iPhone 13,"Move cursor, 16 strokes",iCare Native,1,100,Callback interval,16.686,17.484,18.943
+iPhone 13,"Move cursor, 128 strokes",iCare Native,1,100,Scene build,5.173,5.796,5.886
+iPhone 13,"Move cursor, 128 strokes",iCare Native,1,100,Metal encoding,0.49,0.713,1.182
+iPhone 13,"Move cursor, 128 strokes",iCare Native,1,100,Build + encode,5.702,6.358,6.785
+iPhone 13,"Move cursor, 128 strokes",iCare Native,1,100,Callback interval,16.697,17.222,18.131
+iPhone 13,"No changes, 128 strokes",iCare Native,1,100,Scene build,0.093,0.161,0.216
+iPhone 13,"No changes, 128 strokes",iCare Native,1,100,Metal encoding,0.09,0.107,0.111
+iPhone 13,"No changes, 128 strokes",iCare Native,1,100,Build + encode,0.188,0.25,0.307
+iPhone 13,"No changes, 128 strokes",iCare Native,1,100,Callback interval,16.721,17.185,20.938
+iPhone 13,Draw over 128 strokes,iCare Native,1,100,Scene build,5.108,6.64,8.369
+iPhone 13,Draw over 128 strokes,iCare Native,1,100,Metal encoding,0.474,0.701,1.125
+iPhone 13,Draw over 128 strokes,iCare Native,1,100,Build + encode,5.679,7.19,8.833
+iPhone 13,Draw over 128 strokes,iCare Native,1,100,Callback interval,16.719,17.343,18.342
+iPhone 13,"Move cursor, 129 strokes",iCare Native,1,100,Scene build,5.153,5.762,6.143
+iPhone 13,"Move cursor, 129 strokes",iCare Native,1,100,Metal encoding,0.466,0.605,0.839
+iPhone 13,"Move cursor, 129 strokes",iCare Native,1,100,Build + encode,5.667,6.247,6.661
+iPhone 13,"Move cursor, 129 strokes",iCare Native,1,100,Callback interval,16.728,17.17,17.434
+iPhone 13,"List scroll, first pass",iCare Flutter,1,100,UI,1.535,6.094,7.627
+iPhone 13,"List scroll, first pass",iCare Flutter,1,100,Raster,0.759,1.434,2.339
+iPhone 13,"List scroll, first pass",iCare Flutter,1,100,Callback interval,16.703,16.944,25.396
+iPhone 13,"List scroll, repeat pass",iCare Flutter,1,100,UI,1.599,7.272,7.941
+iPhone 13,"List scroll, repeat pass",iCare Flutter,1,100,Raster,0.827,1.265,1.835
+iPhone 13,"List scroll, repeat pass",iCare Flutter,1,100,Callback interval,16.703,16.921,26.904
+iPhone 13,Edit first visible title,iCare Flutter,1,100,UI,3.786,5.564,7.255
+iPhone 13,Edit first visible title,iCare Flutter,1,100,Raster,0.915,1.271,1.585
+iPhone 13,Edit first visible title,iCare Flutter,1,100,Callback interval,16.697,16.865,17.606
+iPhone 13,Calendar scroll,iCare Flutter,1,100,UI,1.008,1.216,2.405
+iPhone 13,Calendar scroll,iCare Flutter,1,100,Raster,4.62,5.605,6.054
+iPhone 13,Calendar scroll,iCare Flutter,1,100,Callback interval,16.699,16.874,17.285
+iPhone 13,"Move cursor, no ink",iCare Flutter,1,100,UI,0.796,1.022,2.45
+iPhone 13,"Move cursor, no ink",iCare Flutter,1,100,Raster,1.461,2.14,2.61
+iPhone 13,"Move cursor, no ink",iCare Flutter,1,100,Callback interval,16.695,16.957,17.834
+iPhone 13,"Move cursor, 16 strokes",iCare Flutter,1,100,UI,0.665,0.949,2.192
+iPhone 13,"Move cursor, 16 strokes",iCare Flutter,1,100,Raster,4.697,5.79,6.879
+iPhone 13,"Move cursor, 16 strokes",iCare Flutter,1,100,Callback interval,16.691,16.883,22.624
+iPhone 13,"Move cursor, 128 strokes",iCare Flutter,1,100,UI,0.128,0.143,0.358
+iPhone 13,"Move cursor, 128 strokes",iCare Flutter,1,100,Raster,6.341,6.424,6.49
+iPhone 13,"Move cursor, 128 strokes",iCare Flutter,1,100,Callback interval,16.692,16.762,16.842
+iPhone 13,"No changes, 128 strokes",iCare Flutter,1,100,UI,0.014,0.033,0.406
+iPhone 13,"No changes, 128 strokes",iCare Flutter,1,100,Raster,6.373,6.557,6.688
+iPhone 13,"No changes, 128 strokes",iCare Flutter,1,100,Callback interval,16.69,16.764,16.815
+iPhone 13,Draw over 128 strokes,iCare Flutter,1,100,UI,4.024,4.744,7.085
+iPhone 13,Draw over 128 strokes,iCare Flutter,1,100,Raster,6.31,6.958,7.145
+iPhone 13,Draw over 128 strokes,iCare Flutter,1,100,Callback interval,16.691,16.76,16.811
+iPhone 13,"Move cursor, 129 strokes",iCare Flutter,1,100,UI,0.131,0.248,0.565
+iPhone 13,"Move cursor, 129 strokes",iCare Flutter,1,100,Raster,6.407,6.651,9.139
+iPhone 13,"Move cursor, 129 strokes",iCare Flutter,1,100,Callback interval,16.693,16.775,16.868
+iPhone 13,"List scroll, first pass",iCare Native,2,100,Scene build,2.379,3.673,5.694
+iPhone 13,"List scroll, first pass",iCare Native,2,100,Metal encoding,0.082,0.12,0.179
+iPhone 13,"List scroll, first pass",iCare Native,2,100,Build + encode,2.452,3.774,5.755
+iPhone 13,"List scroll, first pass",iCare Native,2,100,Callback interval,16.691,16.861,16.92
+iPhone 13,"List scroll, repeat pass",iCare Native,2,100,Scene build,0.699,3.552,4.548
+iPhone 13,"List scroll, repeat pass",iCare Native,2,100,Metal encoding,0.085,0.125,0.548
+iPhone 13,"List scroll, repeat pass",iCare Native,2,100,Build + encode,0.791,3.648,4.64
+iPhone 13,"List scroll, repeat pass",iCare Native,2,100,Callback interval,16.699,16.866,16.932
+iPhone 13,Edit first visible title,iCare Native,2,100,Scene build,2.299,3.857,5.056
+iPhone 13,Edit first visible title,iCare Native,2,100,Metal encoding,0.077,0.189,0.27
+iPhone 13,Edit first visible title,iCare Native,2,100,Build + encode,2.375,3.935,5.154
+iPhone 13,Edit first visible title,iCare Native,2,100,Callback interval,16.691,16.902,17.09
+iPhone 13,Calendar scroll,iCare Native,2,100,Scene build,1.239,6.087,7.841
+iPhone 13,Calendar scroll,iCare Native,2,100,Metal encoding,0.991,1.505,1.845
+iPhone 13,Calendar scroll,iCare Native,2,100,Build + encode,2.328,6.755,8.712
+iPhone 13,Calendar scroll,iCare Native,2,100,Callback interval,16.69,16.828,16.901
+iPhone 13,"Move cursor, no ink",iCare Native,2,100,Scene build,0.225,0.325,0.38
+iPhone 13,"Move cursor, no ink",iCare Native,2,100,Metal encoding,0.077,0.148,0.19
+iPhone 13,"Move cursor, no ink",iCare Native,2,100,Build + encode,0.314,0.428,0.481
+iPhone 13,"Move cursor, no ink",iCare Native,2,100,Callback interval,16.696,16.801,16.929
+iPhone 13,"Move cursor, 16 strokes",iCare Native,2,100,Scene build,0.941,1.36,2.009
+iPhone 13,"Move cursor, 16 strokes",iCare Native,2,100,Metal encoding,0.134,0.209,0.43
+iPhone 13,"Move cursor, 16 strokes",iCare Native,2,100,Build + encode,1.077,1.528,2.2
+iPhone 13,"Move cursor, 16 strokes",iCare Native,2,100,Callback interval,16.684,16.836,17.028
+iPhone 13,"Move cursor, 128 strokes",iCare Native,2,100,Scene build,5.117,6.296,6.94
+iPhone 13,"Move cursor, 128 strokes",iCare Native,2,100,Metal encoding,0.721,0.978,1.49
+iPhone 13,"Move cursor, 128 strokes",iCare Native,2,100,Build + encode,5.735,7.023,7.607
+iPhone 13,"Move cursor, 128 strokes",iCare Native,2,100,Callback interval,16.71,17.808,18.208
+iPhone 13,"No changes, 128 strokes",iCare Native,2,100,Scene build,0.1,0.173,0.291
+iPhone 13,"No changes, 128 strokes",iCare Native,2,100,Metal encoding,0.076,0.108,0.21
+iPhone 13,"No changes, 128 strokes",iCare Native,2,100,Build + encode,0.176,0.294,0.369
+iPhone 13,"No changes, 128 strokes",iCare Native,2,100,Callback interval,16.727,17.625,18.316
+iPhone 13,Draw over 128 strokes,iCare Native,2,100,Scene build,4.966,6.775,7.704
+iPhone 13,Draw over 128 strokes,iCare Native,2,100,Metal encoding,0.712,1.056,1.448
+iPhone 13,Draw over 128 strokes,iCare Native,2,100,Build + encode,5.73,7.497,8.665
+iPhone 13,Draw over 128 strokes,iCare Native,2,100,Callback interval,16.705,17.616,17.883
+iPhone 13,"Move cursor, 129 strokes",iCare Native,2,100,Scene build,5.128,6.229,6.94
+iPhone 13,"Move cursor, 129 strokes",iCare Native,2,100,Metal encoding,0.704,0.916,1.274
+iPhone 13,"Move cursor, 129 strokes",iCare Native,2,100,Build + encode,5.769,7.024,7.534
+iPhone 13,"Move cursor, 129 strokes",iCare Native,2,100,Callback interval,16.726,17.458,18.088
+iPhone 13,"List scroll, first pass",iCare Flutter,2,100,UI,1.492,6.642,7.818
+iPhone 13,"List scroll, first pass",iCare Flutter,2,100,Raster,0.717,1.293,1.563
+iPhone 13,"List scroll, first pass",iCare Flutter,2,100,Callback interval,16.692,16.89,18.755
+iPhone 13,"List scroll, repeat pass",iCare Flutter,2,100,UI,1.597,7.004,8.325
+iPhone 13,"List scroll, repeat pass",iCare Flutter,2,100,Raster,0.809,1.195,1.895
+iPhone 13,"List scroll, repeat pass",iCare Flutter,2,100,Callback interval,16.705,17.03,25.515
+iPhone 13,Edit first visible title,iCare Flutter,2,100,UI,4.346,5.588,11.932
+iPhone 13,Edit first visible title,iCare Flutter,2,100,Raster,0.974,1.364,1.674
+iPhone 13,Edit first visible title,iCare Flutter,2,100,Callback interval,16.694,16.853,17.213
+iPhone 13,Calendar scroll,iCare Flutter,2,100,UI,0.902,1.224,1.754
+iPhone 13,Calendar scroll,iCare Flutter,2,100,Raster,4.335,5.656,6.653
+iPhone 13,Calendar scroll,iCare Flutter,2,100,Callback interval,16.691,16.806,20.485
+iPhone 13,"Move cursor, no ink",iCare Flutter,2,100,UI,0.777,0.866,2.475
+iPhone 13,"Move cursor, no ink",iCare Flutter,2,100,Raster,1.456,1.845,2.195
+iPhone 13,"Move cursor, no ink",iCare Flutter,2,100,Callback interval,16.699,16.833,17.006
+iPhone 13,"Move cursor, 16 strokes",iCare Flutter,2,100,UI,0.583,0.676,1.823
+iPhone 13,"Move cursor, 16 strokes",iCare Flutter,2,100,Raster,4.922,5.409,5.753
+iPhone 13,"Move cursor, 16 strokes",iCare Flutter,2,100,Callback interval,16.689,16.793,16.944
+iPhone 13,"Move cursor, 128 strokes",iCare Flutter,2,100,UI,0.125,0.146,0.41
+iPhone 13,"Move cursor, 128 strokes",iCare Flutter,2,100,Raster,6.321,6.429,6.478
+iPhone 13,"Move cursor, 128 strokes",iCare Flutter,2,100,Callback interval,16.695,16.766,16.89
+iPhone 13,"No changes, 128 strokes",iCare Flutter,2,100,UI,0.011,0.023,0.297
+iPhone 13,"No changes, 128 strokes",iCare Flutter,2,100,Raster,6.307,6.372,6.636
+iPhone 13,"No changes, 128 strokes",iCare Flutter,2,100,Callback interval,16.692,16.747,16.935
+iPhone 13,Draw over 128 strokes,iCare Flutter,2,100,UI,4.004,4.725,5.476
+iPhone 13,Draw over 128 strokes,iCare Flutter,2,100,Raster,6.305,6.409,6.495
+iPhone 13,Draw over 128 strokes,iCare Flutter,2,100,Callback interval,16.692,16.764,16.802
+iPhone 13,"Move cursor, 129 strokes",iCare Flutter,2,100,UI,0.129,0.199,0.535
+iPhone 13,"Move cursor, 129 strokes",iCare Flutter,2,100,Raster,6.442,6.614,6.799
+iPhone 13,"Move cursor, 129 strokes",iCare Flutter,2,100,Callback interval,16.693,16.774,16.864
+iPhone 13,"Move cursor, 16 strokes",iCare Native with temporary stroke cache,Prior cache experiment A,100,Scene build,0.524,0.608,0.725
+iPhone 13,"Move cursor, 16 strokes",iCare Native with temporary stroke cache,Prior cache experiment A,100,Metal encoding,0.157,0.179,0.275
+iPhone 13,"Move cursor, 16 strokes",iCare Native with temporary stroke cache,Prior cache experiment A,100,Build + encode,0.685,0.774,0.88
+iPhone 13,"Move cursor, 16 strokes",iCare Native with temporary stroke cache,Prior cache experiment A,100,Callback interval,16.693,16.774,16.844
+iPhone 13,"Move cursor, 128 strokes",iCare Native with temporary stroke cache,Prior cache experiment A,100,Scene build,1.074,2.211,2.517
+iPhone 13,"Move cursor, 128 strokes",iCare Native with temporary stroke cache,Prior cache experiment A,100,Metal encoding,0.605,0.798,0.909
+iPhone 13,"Move cursor, 128 strokes",iCare Native with temporary stroke cache,Prior cache experiment A,100,Build + encode,1.698,2.891,3.285
+iPhone 13,"Move cursor, 128 strokes",iCare Native with temporary stroke cache,Prior cache experiment A,100,Callback interval,16.714,17.402,17.671
+iPhone 13,"Move cursor, 128 strokes",iCare Native with temporary stroke cache,Prior cache experiment B,100,Scene build,2.317,2.843,3.203
+iPhone 13,"Move cursor, 128 strokes",iCare Native with temporary stroke cache,Prior cache experiment B,100,Metal encoding,0.636,0.817,1.263
+iPhone 13,"Move cursor, 128 strokes",iCare Native with temporary stroke cache,Prior cache experiment B,100,Build + encode,2.98,3.613,3.828
+iPhone 13,"Move cursor, 128 strokes",iCare Native with temporary stroke cache,Prior cache experiment B,100,Callback interval,16.704,17.701,18.493

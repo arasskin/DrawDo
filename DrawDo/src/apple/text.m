@@ -1,8 +1,10 @@
-#include "render/raster.h"
+#include "base.h"
+#include "ui/raster.h"
 #import <UIKit/UIKit.h>
 bool text_raster_init(void) { return true; }
 void text_raster_shutdown(void) {}
-bool text_raster_render(const char *text, float pixels, int width, int height, text_bitmap *out) {
+bool text_raster_render(const char *text, float pixels, int width, int height, bool alternate, float ratio,
+                        text_bitmap *out) {
   memset(out, 0, sizeof(*out));
   @autoreleasepool {
     NSString *string = [[NSString alloc] initWithBytes:text
@@ -10,21 +12,19 @@ bool text_raster_render(const char *text, float pixels, int width, int height, t
                                               encoding:NSUTF8StringEncoding];
     if (!string)
       return false;
+    bool color = ![string canBeConvertedToEncoding:NSASCIIStringEncoding];
     NSMutableParagraphStyle *paragraph = [NSMutableParagraphStyle new];
     paragraph.lineBreakMode = height > 0 ? NSLineBreakByWordWrapping : NSLineBreakByTruncatingTail;
     /* UIKit chooses optical font metrics in points. Making a font at the pixel
      * size changes its glyph widths; drawing it smaller later cannot undo that. */
-    CGFloat raster_scale = height > 0 ? UIScreen.mainScreen.scale : 1;
+    CGFloat raster_scale = UIScreen.mainScreen.scale;
+    UIFont *face = alternate ? [UIFont fontWithName:@"Dekko" size:pixels / raster_scale] : nil;
     NSDictionary *attrs = @{
-      NSFontAttributeName : [UIFont systemFontOfSize:pixels / raster_scale],
-      NSForegroundColorAttributeName : UIColor.whiteColor,
+      NSFontAttributeName : face ?: [UIFont systemFontOfSize:pixels / raster_scale],
+      NSForegroundColorAttributeName : color ? UIColor.magentaColor : UIColor.whiteColor,
       NSParagraphStyleAttributeName : paragraph
     };
-    CGSize size = [string sizeWithAttributes:attrs];
-    int w = (int)maximum(1, ceil(size.width) + 2);
-    if (width > 0)
-      w = (int)minimum(w, width);
-    int h = (int)maximum(1, ceil(size.height) + 2);
+    int w, h, content_width;
     NSLayoutManager *layout = nil;
     __attribute__((objc_precise_lifetime)) NSTextStorage *storage = nil;
     NSRange glyphs = NSMakeRange(0, 0);
@@ -39,34 +39,48 @@ bool text_raster_render(const char *text, float pixels, int width, int height, t
       [storage addLayoutManager:layout];
       [layout addTextContainer:container];
       glyphs = [layout glyphRangeForTextContainer:container];
-      h = (int)maximum(
-          1, minimum(height,
-                     ceil([layout usedRectForTextContainer:container].size.height * raster_scale)));
+      CGSize used = [layout usedRectForTextContainer:container].size;
+      h = (int)maximum(1, minimum(height, ceil(used.height * raster_scale)));
+      content_width = (int)minimum(w, ceil(used.width * raster_scale));
+    } else {
+      CGSize size = [string sizeWithAttributes:attrs];
+      w = (int)maximum(1, ceil(size.width * raster_scale) + 2);
+      if (width > 0)
+        w = (int)minimum(w, width);
+      h = (int)maximum(1, ceil(size.height * raster_scale) + 2);
+      content_width = w;
     }
-    if ((size_t)w > SIZE_MAX / 4 / (size_t)h)
+    int layout_width = w, layout_height = h;
+    w = (int)ceil(w * (double)ratio);
+    h = (int)ceil(h * (double)ratio);
+    size_t channels = color ? 4 : 1;
+    if ((size_t)w > SIZE_MAX / channels / (size_t)h)
       return false;
-    uint8_t *data = calloc((size_t)w * h, 4);
+    size_t stride = (size_t)w * channels;
+    uint8_t *data = calloc(h, stride);
     if (!data)
       return false;
-    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CGContextRef context = CGBitmapContextCreate(
-        data, w, h, 8, w * 4, space, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
-    CGColorSpaceRelease(space);
+    CGColorSpaceRef space = color ? CGColorSpaceCreateDeviceRGB() : NULL;
+    CGBitmapInfo format = color ? kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big
+                                : (CGBitmapInfo)kCGImageAlphaOnly;
+    CGContextRef context = CGBitmapContextCreate(data, w, h, 8, stride, space, format);
+    if (space)
+      CGColorSpaceRelease(space);
     if (!context) {
       free(data);
       return false;
     }
     CGContextTranslateCTM(context, 0, h);
     CGContextScaleCTM(context, 1, -1);
-    CGContextScaleCTM(context, raster_scale, raster_scale);
+    CGContextScaleCTM(context, raster_scale * w / layout_width, raster_scale * h / layout_height);
     UIGraphicsPushContext(context);
     if (layout)
       [layout drawGlyphsForGlyphRange:glyphs atPoint:CGPointZero];
     else
-      [string drawInRect:CGRectMake(0, 0, w, h) withAttributes:attrs];
+      [string drawInRect:CGRectMake(0, 0, layout_width / raster_scale, layout_height / raster_scale) withAttributes:attrs];
     UIGraphicsPopContext();
     CGContextRelease(context);
-    *out = (text_bitmap){w, h, data, (size_t)w * h * 4};
+    *out = (text_bitmap){w, h, layout_width, layout_height, data, stride * h, content_width, color};
     return true;
   }
 }

@@ -1,0 +1,7 @@
+iPhone 13 calendar,frames,phase,mean build incl offscreen passes ms,mean display encoding ms,combined mean ms,combined median ms,combined p95 ms,combined max ms,mean display batches,label lookups,text cache misses,peak miniature RGBA bytes
+live,1,first frame,31.59,0.293,31.883,31.883,31.883,31.883,156.0,91,73,0
+live,20,first 20 frames,5.6317,0.563,6.1947,4.669,6.468,31.883,274.7,3074,180,0
+live,100,scroll after 20 warmups,1.67845,1.20163,2.88008,2.74,4.749,10.862,392.52,20413,30,0
+cached,1,first frame,35.189,0.126,35.315,35.315,35.315,35.315,123.0,91,72,3121404
+cached,20,first 20 frames,5.57575,0.2838,5.85955,3.9955,7.392,35.315,126.3,1468,181,3230268
+cached,100,scroll after 20 warmups,0.73198,0.40756,1.13954,0.7895,4.425,8.822,135.6,5712,32,3803140

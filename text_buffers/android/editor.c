@@ -1,5 +1,6 @@
 #include "text_buffers/native.h"
 #include "native/android.h"
+#include <string.h>
 static native_peer peer;
 JNIEXPORT void JNICALL Java_dev_drawdo_textbuffers_TextEditor_install(JNIEnv *e, jobject self) {
   native_install(e, &peer, self);
@@ -72,7 +73,7 @@ bool platform_editor_open(uint64_t id, const char *text, editor_options o) {
     return false;
   JNIEnv *e = j.e;
   jclass cls = (*e)->GetObjectClass(e, peer.object);
-  jmethodID method = cls ? (*e)->GetMethodID(e, cls, "openEditor", "(J[BIIIIFIIZZ[BZFFZZ)V") : NULL;
+  jmethodID method = cls ? (*e)->GetMethodID(e, cls, "openEditor", "(J[BIIIIFIIZZ[BZFFZZFFZ)V") : NULL;
   jbyteArray bytes = utf8(e, text), label = utf8(e, o.label ? o.label : "Text");
   bool ok = native_checked(e) && method && bytes && label;
   if (ok) {
@@ -81,7 +82,8 @@ bool platform_editor_open(uint64_t id, const char *text, editor_options o) {
                          (jfloat)o.font_pixels, (jint)o.foreground, (jint)o.background,
                          (jboolean)o.multiline, (jboolean)o.live, label, (jboolean)o.place_at_point,
                          (jfloat)o.point_x, (jfloat)o.point_y, (jboolean)o.embedded,
-                         (jboolean)o.retain_on_submit);
+                         (jboolean)o.retain_on_submit, (jfloat)o.axis_x, (jfloat)o.axis_y,
+                         (jboolean)(o.font_name && !strcmp(o.font_name, "Dekko")));
     ok = native_checked(e);
   }
   native_release(&j);

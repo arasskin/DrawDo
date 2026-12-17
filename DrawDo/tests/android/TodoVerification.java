@@ -26,6 +26,14 @@ public final class TodoVerification extends Instrumentation {
         throw new AssertionError("Missing node: "+label+" checkbox="+checkbox);
     }
     private void click(String label,boolean checkbox) { check(waitFor(label,checkbox).performAction(AccessibilityNodeInfo.ACTION_CLICK),"Click "+label); }
+    private void waitChecked(String label, boolean checked) {
+        long deadline = SystemClock.uptimeMillis() + 5000;
+        do {
+            if (waitFor(label, true).isChecked() == checked) return;
+            SystemClock.sleep(50);
+        } while (SystemClock.uptimeMillis() < deadline);
+        throw new AssertionError("Checkbox did not become " + checked + " for " + label);
+    }
     private EditText editor() {
         try {
             java.lang.reflect.Field bridge=activity.getClass().getDeclaredField("editor"); bridge.setAccessible(true);
@@ -93,16 +101,14 @@ public final class TodoVerification extends Instrumentation {
             screenshot("drawdo-keyboard.png");
             submit("DrawDo renamed ✓"); waitFor("DrawDo renamed ✓",false);
             click("DrawDo renamed ✓",true);
-            long until=SystemClock.uptimeMillis()+5000;
-            while(!waitFor("DrawDo renamed ✓",true).isChecked() && SystemClock.uptimeMillis()<until) SystemClock.sleep(50);
-            check(waitFor("DrawDo renamed ✓",true).isChecked(),"Checkbox did not update");
+            waitChecked("DrawDo renamed ✓", true);
             add("A longer task wraps naturally onto another line");
             screenshot("drawdo-todos.png");
             click("A longer task wraps naturally onto another line",false); editorLabel="Task title"; waitNative(); submit("");
             check(find(getUiAutomation().getRootInActiveWindow(),"A longer task wraps naturally onto another line",false)==null,"Empty title did not delete");
             click("DrawDo renamed ✓",false); waitNative(); submit("DrawDo phone test");
-            click("DrawDo phone test",true); SystemClock.sleep(100);
-            check(!waitFor("DrawDo phone test",true).isChecked(),"Unchecked state");
+            click("DrawDo phone test",true);
+            waitChecked("DrawDo phone test", false);
             // Leave exactly one known task for the host's server subscription check.
             result.putString("result","PASS: add/edit/toggle/delete, Unicode, wrapped text, accessibility actions, tap cursor, stable keyboard origin");
             finish(Activity.RESULT_OK,result);

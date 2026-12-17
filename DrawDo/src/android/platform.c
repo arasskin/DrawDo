@@ -7,15 +7,16 @@
 #include <android/log.h>
 #include <pthread.h>
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static int top, bottom;
+static int top, bottom, keyboard;
 static float density = 1;
 JNIEXPORT void JNICALL Java_dev_drawdo_app_MainActivity_setInsets(JNIEnv *e, jclass cls, jint t,
-                                                                  jint b) {
+                                                                  jint b, jint ime) {
   (void)e;
   (void)cls;
   pthread_mutex_lock(&lock);
   top = t;
   bottom = b;
+  keyboard = ime > b ? ime - b : 0;
   pthread_mutex_unlock(&lock);
   loop_wake();
 }
@@ -31,6 +32,12 @@ const char *platform_init(void) {
   if (dpi > 0 && dpi < 10000)
     density = dpi / 160.0f;
   return activity->internalDataPath;
+}
+float platform_keyboard(void) {
+  pthread_mutex_lock(&lock);
+  int h = keyboard;
+  pthread_mutex_unlock(&lock);
+  return h;
 }
 float platform_scale(void) { return density; }
 editor_rect platform_bounds(void) {
@@ -60,3 +67,74 @@ void platform_error(const char *message) {
     (*activity->vm)->DetachCurrentThread(activity->vm);
 }
 void platform_shutdown(void) {}
+
+#include <android/asset_manager.h>
+bool platform_art(ct_bytes *out) {
+  ANativeActivity *a = (ANativeActivity *)sapp_android_get_native_activity();
+  AAsset *f = AAssetManager_open(a->assetManager, "art.bin", AASSET_MODE_BUFFER);
+  if (!f)
+    return false;
+  bool ok = ct_bytes_set(out, AAsset_getBuffer(f), (size_t)AAsset_getLength(f));
+  AAsset_close(f);
+  return ok;
+}
+#include "invitations.h"
+#include "jni.h"
+void platform_feedback(bool selection) {
+  android_env j;
+  if (!android_acquire(&j))
+    return;
+  JNIEnv *e = j.e;
+  ANativeActivity *a = (ANativeActivity *)sapp_android_get_native_activity();
+  jclass cls = (*e)->GetObjectClass(e, a->clazz);
+  jmethodID fn = (*e)->GetMethodID(e, cls, "feedback", "(Z)V");
+  if (fn)
+    (*e)->CallVoidMethod(e, a->clazz, fn, (jboolean)selection);
+  android_checked(e);
+  android_release(&j);
+}
+static bool invite_call(const char *url, const char *body, const char *signature, bool copy) {
+  android_env j;
+  if (!android_acquire(&j))
+    return false;
+  JNIEnv *e = j.e;
+  ANativeActivity *a = (ANativeActivity *)sapp_android_get_native_activity();
+  jclass cls = (*e)->GetObjectClass(e, a->clazz);
+  jmethodID fn = (*e)->GetMethodID(e, cls, "invite", "(Ljava/lang/String;[BLjava/lang/String;Z)V");
+  if (fn) {
+    jbyteArray data = NULL;
+    if (body) {
+      data = (*e)->NewByteArray(e, strlen(body));
+      if (data)
+        (*e)->SetByteArrayRegion(e, data, 0, strlen(body), (const jbyte *)body);
+    }
+    if (!body || data)
+      (*e)->CallVoidMethod(e, a->clazz, fn, (*e)->NewStringUTF(e, url), data,
+                           signature ? (*e)->NewStringUTF(e, signature) : NULL, (jboolean)copy);
+  }
+  bool ok = android_checked(e) && fn;
+  android_release(&j);
+  return ok;
+}
+bool invitation_send(const char *url, const char *body, const char *sig) {
+  return invite_call(url, body, sig, false);
+}
+void invitation_share(const char *url, bool copy) { invite_call(url, NULL, NULL, copy); }
+JNIEXPORT void JNICALL Java_dev_drawdo_app_MainActivity_inviteEvent(JNIEnv *e, jclass cls,
+                                                                    jint kind, jstring id,
+                                                                    jbyteArray value) {
+  (void)cls;
+  const char *key = id ? (*e)->GetStringUTFChars(e, id, NULL) : NULL;
+  char buf[512] = {0};
+  jsize len = value ? (*e)->GetArrayLength(e, value) : 0;
+  if (len > 0 && (size_t)len < sizeof(buf))
+    (*e)->GetByteArrayRegion(e, value, 0, len, (jbyte *)buf);
+  if (kind == 2)
+    invitation_peer(key, buf);
+  else if (kind == 3)
+    invitation_received(key);
+  else
+    invitation_end(kind == 1, key, buf);
+  if (key)
+    (*e)->ReleaseStringUTFChars(e, id, key);
+}

@@ -13,11 +13,14 @@ import android.text.TextPaint;
 public final class MainActivity extends android.app.NativeActivity {
     static { System.loadLibrary("drawdo"); }
     private dev.drawdo.textbuffers.TextEditor editor;
-    private static native void setInsets(int top, int bottom);
+    private static android.graphics.Typeface alternateFont;
+    private static native void setInsets(int top, int bottom, int ime);
     @Override public void onCreate(android.os.Bundle state) {
         dev.drawdo.datafriend.IdentityStore.install(this);
+        alternateFont=android.graphics.Typeface.createFromAsset(getAssets(),"Dekko-Regular.ttf");
         editor = new dev.drawdo.textbuffers.TextEditor(this);
         super.onCreate(state);
+        receiveInvite(getIntent());
         new dev.drawdo.accessibleui.Accessibility(this);
         getWindow().setStatusBarColor(android.graphics.Color.WHITE);
         getWindow().setNavigationBarColor(android.graphics.Color.WHITE);
@@ -34,18 +37,23 @@ public final class MainActivity extends android.app.NativeActivity {
             if (android.os.Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets bars = insets.getInsetsIgnoringVisibility(
                     android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
-                setInsets(bars.top, bars.bottom);
+                setInsets(bars.top, bars.bottom, insets.getInsets(android.view.WindowInsets.Type.ime()).bottom);
             } else {
-                setInsets(insets.getStableInsetTop(), insets.getStableInsetBottom());
+                setInsets(insets.getStableInsetTop(), insets.getStableInsetBottom(), insets.getSystemWindowInsetBottom());
             }
             return insets;
         });
         decor.requestApplyInsets();
     }
 
+    public void feedback(boolean selection) {
+        runOnUiThread(() -> getWindow().getDecorView().performHapticFeedback(
+            selection ? android.view.HapticFeedbackConstants.CLOCK_TICK
+                      : android.view.HapticFeedbackConstants.LONG_PRESS));
+    }
     public void showError(String message) {
         runOnUiThread(() -> new android.app.AlertDialog.Builder(this)
-            .setTitle("DrawDo").setMessage(message).setPositiveButton("OK", null).show());
+            .setTitle("iCare Native").setMessage(message).setPositiveButton("OK", null).show());
     }
     @Override public void onWindowFocusChanged(boolean focused) {
         // The editor's window belongs to this foreground app. Keep Sokol's
@@ -55,31 +63,114 @@ public final class MainActivity extends android.app.NativeActivity {
     }
     @Override protected void onPause() { editor.pause(); super.onPause(); }
     /** Called only when a cached label changes, never once per glyph per frame. */
-    public static Bitmap rasterText(byte[] utf8, float pixels, int maxWidth, int maxHeight) {
+    public static Bitmap rasterText(byte[] utf8, float pixels, int maxWidth, int maxHeight, boolean alternate,
+                                    float ratio, int[] metrics) {
         String text = new String(utf8, java.nio.charset.StandardCharsets.UTF_8);
         TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+        if(alternate)paint.setTypeface(alternateFont);
         paint.setTextSize(pixels);
-        paint.setColor(Color.WHITE);
+        boolean color = false;
+        for (byte b : utf8) {
+            if (b < 0) {
+                color = true;
+                break;
+            }
+        }
+        Bitmap.Config format = color ? Bitmap.Config.ARGB_8888 : Bitmap.Config.ALPHA_8;
+        paint.setColor(color ? Color.MAGENTA : Color.WHITE);
         if (maxHeight > 0) {
             // These metrics match the multiline editor, including font padding
             // and wrapping. Only the visible viewport gets a bitmap.
-            paint.setTypeface(android.graphics.Typeface.DEFAULT);
+            if (!alternate) paint.setTypeface(android.graphics.Typeface.DEFAULT);
             int width = Math.max(1, maxWidth);
             StaticLayout layout = StaticLayout.Builder.obtain(text, 0, text.length(), paint, width)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false)
                 .setLineSpacing(0, 1).setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
                 .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
                 .setTextDirection(android.text.TextDirectionHeuristics.FIRSTSTRONG_LTR).build();
-            Bitmap image = Bitmap.createBitmap(width, Math.max(1, Math.min(maxHeight, layout.getHeight())), Bitmap.Config.ARGB_8888);
-            layout.draw(new Canvas(image));
-            return image;
+            return drawText(layout, width, Math.min(maxHeight, layout.getHeight()), format, ratio, metrics);
         }
         if (maxWidth > 0) text = android.text.TextUtils.ellipsize(text, paint, maxWidth - 4, android.text.TextUtils.TruncateAt.END).toString();
         int width = Math.max(1, (int)Math.ceil(Layout.getDesiredWidth(text, paint)) + 4);
         StaticLayout layout = StaticLayout.Builder.obtain(text, 0, text.length(), paint, width)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(true).build();
-        Bitmap image = Bitmap.createBitmap(width, Math.max(1, layout.getHeight()), Bitmap.Config.ARGB_8888);
-        layout.draw(new Canvas(image));
+        return drawText(layout, width, layout.getHeight(), format, ratio, metrics);
+    }
+    private static Bitmap drawText(StaticLayout layout, int width, int height, Bitmap.Config format,
+                                   float ratio, int[] metrics) {
+        height = Math.max(1, height);
+        int w = (int)Math.ceil(width * (double)ratio);
+        int h = (int)Math.ceil(height * (double)ratio);
+        Bitmap image = Bitmap.createBitmap(w, h, format);
+        Canvas canvas = new Canvas(image);
+        if (metrics != null) {
+            metrics[0] = width;
+            metrics[1] = height;
+            canvas.scale((float)w / width, (float)h / height);
+        }
+        layout.draw(canvas);
         return image;
+    }
+    private static native void inviteEvent(int kind, String id, byte[] value);
+
+    private void receiveInvite(android.content.Intent intent) {
+        android.net.Uri url = intent.getData();
+        if (url != null && "icare-native".equals(url.getScheme()) && "invite".equals(url.getHost()))
+            inviteEvent(3, url.getLastPathSegment(), null);
+    }
+    @Override protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        receiveInvite(intent);
+    }
+    public void invite(String url,byte[] body,String signature,boolean copy) {
+        if (body == null) {
+            runOnUiThread(() -> {
+                if (copy) {
+                    android.content.ClipboardManager manager = getSystemService(android.content.ClipboardManager.class);
+                    manager.setPrimaryClip(android.content.ClipData.newPlainText("Invitation",url));
+                } else {
+                    android.content.Intent share = new android.content.Intent(android.content.Intent.ACTION_SEND);
+                    share.setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, url);
+                    startActivity(android.content.Intent.createChooser(share, "Invite a friend"));
+                }
+            });
+            return;
+        }
+        new Thread(() -> {
+            javax.net.ssl.HttpsURLConnection c=null;
+            try {
+                c=(javax.net.ssl.HttpsURLConnection)new java.net.URL(url).openConnection();
+                c.setInstanceFollowRedirects(false);
+                c.setConnectTimeout(8000);
+                c.setReadTimeout(10000);
+                c.setRequestMethod("POST");
+                c.setRequestProperty("X-Handshake-Signature",signature);
+                c.setRequestProperty("Content-Type","application/json");
+                c.setDoOutput(true);
+                try(java.io.OutputStream out=c.getOutputStream()){out.write(body);}
+                if(c.getResponseCode()/100!=2)throw new java.io.IOException();
+                java.io.ByteArrayOutputStream data=new java.io.ByteArrayOutputStream();
+                try(java.io.InputStream in=c.getInputStream()){
+                    byte[] buf=new byte[8192];
+                    for(int n;(n=in.read(buf))>0;){
+                        if(data.size()+n>2097152)throw new java.io.IOException();
+                        data.write(buf,0,n);
+                    }
+                }
+                org.json.JSONObject result=new org.json.JSONObject(data.toString("UTF-8"));
+                org.json.JSONArray rows=result.optJSONArray("relationships");
+                if(rows==null)rows=new org.json.JSONArray().put(result);
+                for(int i=0;i<rows.length();i++){
+                    org.json.JSONObject row=rows.optJSONObject(i);
+                    if(row!=null && "active".equals(row.optString("status")))
+                        inviteEvent(2,row.optString("peer"),row.optString("peer_introduction").getBytes("UTF-8"));
+                }
+                inviteEvent(1,result.optString("id"),result.optString("url").getBytes("UTF-8"));
+            } catch(Exception ex) {
+                inviteEvent(0,null,null);
+            } finally {
+                if(c!=null)c.disconnect();
+            }
+        },"Invitations").start();
     }
 }

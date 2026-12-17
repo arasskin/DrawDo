@@ -29,6 +29,12 @@ Use BUTTON, CHECKBOX/CHECKED, SELECTED, DISABLED, HEADER and SCROLL flags as nee
 Scroll actions are FORWARD/BACKWARD. Set only the enabled actions the control supports.
 
 Storage is reused. Native snapshots are published only when something changes.
+Bounds-only changes use a geometry update, preserving native nodes, labels and
+values. Android coalesces these updates into one pending UI task with the latest
+positions; reusable native buffers and existing Java Rects avoid per-frame
+arrays/strings/rectangles. Geometry changes do not send subtree-change events.
+UIKit updates existing element frames in place. Content changes still publish
+the full semantic snapshot; an unchanged frame does no native work.
 Native elements retain identity across value/bounds updates. A failed build does
 not publish a partial tree. The native thread queues up to 16 discrete actions;
 a full queue rejects the action. Poll on the app thread and ignore stale or

@@ -1,5 +1,5 @@
-#ifndef DRAWDO_PRESENT_H
-#define DRAWDO_PRESENT_H
+#ifndef ICARE_PRESENT_H
+#define ICARE_PRESENT_H
 #include <stdbool.h>
 #include <stdint.h>
 /* One replacement frame at a time. Used only during editor-to-canvas handoff. */

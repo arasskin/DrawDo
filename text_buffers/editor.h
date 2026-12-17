@@ -7,13 +7,18 @@ typedef struct editor_rect {
 typedef struct editor_options {
   editor_rect bounds; /* Platform pixels; caller owns layout. */
   float font_pixels;
-  uint32_t foreground, background; /* RGBA; inline overlays use an opaque background. */
+  uint32_t foreground, background; /* RGBA. */
   bool multiline, live;
   const char *label;
   bool place_at_point;
   float point_x, point_y; /* Initial hit test, pixels relative to bounds origin. */
   bool embedded;          /* Persistent native view; tapping focuses it, blur leaves it visible. */
   bool retain_on_submit;  /* Non-live overlay: freeze on Done until editor_release(). */
+  bool submit_on_return;
+  const char *font_name;
+  /* Local x axis in screen space. (0,0) defaults to identity. The origin
+   * stays at bounds.x/y, dimensions and selection points stay local. */
+  float axis_x, axis_y;
 } editor_options;
 enum editor_events {
   EDITOR_TEXT = 1,

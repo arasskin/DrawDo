@@ -13,6 +13,8 @@ import android.view.accessibility.AccessibilityNodeProvider;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import android.util.LongSparseArray;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Transparent semantic overlay. It neither draws nor intercepts ordinary touches. */
 public final class Accessibility extends View {
@@ -20,8 +22,15 @@ public final class Accessibility extends View {
     private final Activity activity;
     private final AccessibilityManager manager;
     private ArrayList<Node> nodes = new ArrayList<>();
+    private final LongSparseArray<Node> byKey = new LongSparseArray<>();
+    private final AtomicBoolean boundsQueued = new AtomicBoolean();
+    private final Runnable boundsUpdate = () -> {
+        boundsQueued.set(false);
+        applyBounds();
+    };
     private int nextId=1, focus=View.NO_ID, hover=View.NO_ID;
     private native void install();
+    private native void applyBounds();
     private static native boolean activate(long key, int action);
     private static final class Node {
         long key; int id, flags; Rect bounds; String label, value;
@@ -35,6 +44,18 @@ public final class Accessibility extends View {
         install();
     }
     private Node node(int id) { for(Node n:nodes) if(n.id==id) return n; return null; }
+    /** Called from the app thread. At most one pending geometry task. */
+    public boolean scheduleBounds() {
+        if(!boundsQueued.compareAndSet(false,true)) return true;
+        if(post(boundsUpdate)) return true;
+        boundsQueued.set(false);
+        return false;
+    }
+    /** Called by applyBounds on the UI thread. Reuse the existing Rect and node. */
+    public void moveBounds(long key, float x, float y, float w, float h) {
+        Node n=byKey.get(key);
+        if(n!=null) n.bounds.set((int)x,(int)y,(int)(x+w),(int)(y+h));
+    }
     public void update(long[] keys, float[] rects, int[] flags, byte[][] labels, byte[][] values) {
         activity.runOnUiThread(() -> {
             ArrayList<Node> next=new ArrayList<>(keys.length);
@@ -51,6 +72,10 @@ public final class Accessibility extends View {
             if(focus!=NO_ID && !contains(next,focus)) { send(focus,AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED); focus=NO_ID; }
             if(hover!=NO_ID && !contains(next,hover)) { send(hover,AccessibilityEvent.TYPE_VIEW_HOVER_EXIT); hover=NO_ID; }
             nodes=next;
+            byKey.clear();
+            for(Node n:nodes) byKey.put(n.key,n);
+            // A newer position may have arrived while this content update waited.
+            applyBounds();
             if(manager.isEnabled()) {
                 AccessibilityEvent event=AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
                 event.setContentChangeTypes(AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE);

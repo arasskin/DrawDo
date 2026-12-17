@@ -63,7 +63,7 @@ public final class TextEditor {
                            float fontPixels, int foreground, int background,
                            boolean multiline, boolean live, byte[] label,
                            boolean placeAtPoint, float pointX, float pointY, boolean embedded,
-                           boolean retain) {
+                           boolean retain, float axisX, float axisY, boolean dekko) {
         activity.runOnUiThread(() -> {
             closeEditor(true);
             editorToken = token; editorRevision = 0; liveEditor = live; embeddedEditor = embedded;
@@ -124,7 +124,8 @@ public final class TextEditor {
             editor.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, fontPixels);
             editor.setTextColor(rgba(foreground)); editor.setBackgroundColor(rgba(background));
             editor.setPadding(0, 0, 0, 0); editor.setIncludeFontPadding(false);
-            editor.setTypeface(android.graphics.Typeface.DEFAULT);
+            editor.setTypeface(dekko ? android.graphics.Typeface.createFromAsset(
+                activity.getAssets(), "Dekko-Regular.ttf") : android.graphics.Typeface.DEFAULT);
             editor.setLineSpacing(0, 1);
             editor.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
             editor.setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE);
@@ -154,7 +155,24 @@ public final class TextEditor {
                 ((android.widget.FrameLayout)content).addView(editor);
                 layoutEmbedded(x, y, width, height);
             } else {
-                editorWindow = new android.widget.PopupWindow(editor, width, height, true);
+                android.view.View surface = editor;
+                android.graphics.Rect rect = new android.graphics.Rect(x, y, x + width, y + height);
+                boolean transformed = axisX != 0 || axisY != 0;
+                if (transformed) {
+                    android.widget.FrameLayout wrapper = new android.widget.FrameLayout(activity);
+                    wrapper.setOnClickListener(v -> closeEditor(false));
+                    wrapper.addView(editor);
+                    editor.setPivotX(0);
+                    editor.setPivotY(0);
+                    float scale = (float)Math.hypot(axisX, axisY);
+                    editor.setScaleX(scale);
+                    editor.setScaleY(scale);
+                    editor.setRotation((float)Math.toDegrees(Math.atan2(axisY, axisX)));
+                    rect = layoutTransformed(x, y, width, height);
+                    surface = wrapper;
+                }
+                editorWindow = new android.widget.PopupWindow(surface, rect.width(), rect.height(), true);
+                if (transformed) editorWindow.setClippingEnabled(false);
                 // This is an inline surface handoff, not a popup presentation.
                 editorWindow.setAnimationStyle(0);
                 editorWindow.setEnterTransition(null);
@@ -166,7 +184,7 @@ public final class TextEditor {
                     : android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
                 editorWindow.setOutsideTouchable(false);
                 editorWindow.setOnDismissListener(() -> closeEditor(!liveEditor));
-                editorWindow.showAtLocation(content, android.view.Gravity.TOP | android.view.Gravity.LEFT, x, y);
+                editorWindow.showAtLocation(content, android.view.Gravity.TOP | android.view.Gravity.LEFT, rect.left, rect.top);
                 if (!embedded) editor.requestFocus();
             }
             editor.setSelection(placeAtPoint ? 0 : editor.length());
@@ -246,8 +264,26 @@ public final class TextEditor {
         activity.runOnUiThread(() -> {
             if (editor == null || editorToken != token) return;
             if (!popupEditor) layoutEmbedded(x, y, width, height);
-            else if (editorWindow != null) editorWindow.update(x, y, width, height);
+            else if (editorWindow != null && editorWindow.getContentView() != editor) {
+                android.graphics.Rect rect = layoutTransformed(x, y, width, height);
+                editorWindow.update(rect.left, rect.top, rect.width(), rect.height());
+            } else if (editorWindow != null) editorWindow.update(x, y, width, height);
         });
+    }
+    // The window encloses all four transformed corners. EditText still wraps
+    // and hit-tests in its original local coordinates.
+    private android.graphics.Rect layoutTransformed(int x, int y, int width, int height) {
+        editor.setLayoutParams(new android.widget.FrameLayout.LayoutParams(width, height));
+        editor.setTranslationX(0);
+        editor.setTranslationY(0);
+        android.graphics.RectF box = new android.graphics.RectF(0, 0, width, height);
+        editor.getMatrix().mapRect(box);
+        android.graphics.Rect rect = new android.graphics.Rect();
+        box.roundOut(rect);
+        editor.setTranslationX(-rect.left);
+        editor.setTranslationY(-rect.top);
+        rect.offset(x, y);
+        return rect;
     }
     private void layoutEmbedded(int x, int y, int width, int height) {
         android.view.View parent = activity.findViewById(android.R.id.content);

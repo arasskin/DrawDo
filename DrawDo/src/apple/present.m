@@ -1,5 +1,16 @@
 #include "present.h"
 #import <Metal/Metal.h>
+#import <TargetConditionals.h>
+#if TARGET_OS_SIMULATOR
+/* Simulator drawables have no presentation timestamps. Allow one more
+ * complete frame of overlap before removing the frozen text view. */
+void present_track(presentation *p, const void *raw) {
+  if (raw)
+    ++p->frame;
+}
+bool present_ready(presentation *p) { return p->frame >= 2; }
+void present_reset(presentation *p) { *p = (presentation){0}; }
+#else
 @interface DrawDoPresentation : NSObject
 @property(atomic) int status;
 @end
@@ -29,3 +40,4 @@ void present_reset(presentation *p) {
     CFRelease(p->native);
   *p = (presentation){0};
 }
+#endif

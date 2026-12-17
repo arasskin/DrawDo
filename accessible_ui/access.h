@@ -34,7 +34,8 @@ typedef struct access_event {
   uint64_t id;
   unsigned action;
 } access_event;
-/* App thread only. Reuses storage; unchanged frames do not cross the native bridge. */
+/* App thread only. Reuses storage; unchanged frames do not cross the native bridge.
+ * Geometry-only changes move existing native nodes without rebuilding labels. */
 void access_begin(access_tree *);
 bool access_add(access_tree *, uint64_t, access_rect, const char *, const char *, unsigned);
 bool access_end(access_tree *);

@@ -17,6 +17,7 @@ void editor_apple_init(void *window) { editor_window = (__bridge UIWindow *)wind
 static UITextField *field;
 static UITextView *multiline_field;
 static uint64_t token, revision;
+static bool submit_on_return;
 static bool suppress, live, embedded, retain_on_submit, retained;
 static editor_snapshot mailbox;
 static bool present;
@@ -117,6 +118,16 @@ static void close_control(bool cancelled) {
       close_control(!live);
   }
 }
+- (BOOL)textView:(UITextView *)view
+    shouldChangeTextInRange:(NSRange)range
+            replacementText:(NSString *)text {
+  if (view == multiline_field && submit_on_return && !view.markedTextRange &&
+      [text isEqualToString:@"\n"]) {
+    close_control(false);
+    return NO;
+  }
+  return YES;
+}
 - (void)textViewDidChange:(UITextView *)sender {
   if (sender == multiline_field)
     publish(0);
@@ -146,6 +157,15 @@ static CGRect bounds(editor_rect r) {
   CGFloat scale = window.screen.scale;
   return CGRectMake(r.x / scale, r.y / scale, r.w / scale, r.h / scale);
 }
+// UIView.frame is undefined under rotation. Anchor the local text origin
+// and keep the scroll view's bounds origin (the content offset) intact.
+static void position_editor(UIView *view, editor_rect r) {
+  CGRect rect = bounds(r);
+  CGRect local = view.bounds;
+  local.size = rect.size;
+  view.bounds = local;
+  view.layer.position = rect.origin;
+}
 bool platform_editor_open(uint64_t generation, const char *text, editor_options o) {
   close_control(true);
   UIWindow *window = editor_window;
@@ -153,6 +173,7 @@ bool platform_editor_open(uint64_t generation, const char *text, editor_options 
     return false;
   token = generation;
   revision = 0;
+  submit_on_return = o.submit_on_return;
   live = o.live;
   embedded = o.embedded;
   retain_on_submit = o.retain_on_submit && !o.live && !o.embedded;
@@ -164,6 +185,10 @@ bool platform_editor_open(uint64_t generation, const char *text, editor_options 
                                                length:strlen(text)
                                              encoding:NSUTF8StringEncoding];
   UIFont *font = [UIFont systemFontOfSize:o.font_pixels / window.screen.scale];
+  if (o.font_name)
+    font = [UIFont fontWithName:[NSString stringWithUTF8String:o.font_name]
+                           size:o.font_pixels / window.screen.scale]
+               ?: font;
   NSString *label = [NSString stringWithUTF8String:o.label ? o.label : "Text"];
   UIView *view;
   if (o.multiline) {
@@ -177,10 +202,14 @@ bool platform_editor_open(uint64_t generation, const char *text, editor_options 
     multiline_field.font = font;
     multiline_field.textColor = rgba(o.foreground);
     multiline_field.backgroundColor = rgba(o.background);
+    if (o.axis_x || o.axis_y) {
+      multiline_field.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+      multiline_field.opaque = NO;
+    }
     multiline_field.textContainerInset = UIEdgeInsetsZero;
     multiline_field.textContainer.lineFragmentPadding = 0;
     multiline_field.accessibilityLabel = label;
-    if (!embedded) {
+    if (!embedded && !submit_on_return) {
       UIToolbar *toolbar =
           [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, o.bounds.w / window.screen.scale, 44)];
       toolbar.items = @[
@@ -212,6 +241,10 @@ bool platform_editor_open(uint64_t generation, const char *text, editor_options 
         forControlEvents:UIControlEventEditingChanged];
     view = field;
   }
+  view.layer.anchorPoint = CGPointZero;
+  if (o.axis_x || o.axis_y)
+    view.transform = CGAffineTransformMake(o.axis_x, o.axis_y, -o.axis_y, o.axis_x, 0, 0);
+  position_editor(view, o.bounds);
   [window addSubview:view];
   // Resolve the opening selection before focus creates the visible caret.
   // Selecting the start after focus gives UIKit an intermediate position to
@@ -319,10 +352,7 @@ bool platform_editor_set(uint64_t generation, uint64_t expected, const char *tex
 bool platform_editor_layout(uint64_t generation, editor_rect r) {
   if (!input() || generation != token)
     return false;
-  if (field)
-    field.frame = bounds(r);
-  else
-    multiline_field.frame = bounds(r);
+  position_editor(field ? (UIView *)field : multiline_field, r);
   return true;
 }
 void platform_editor_close(uint64_t generation) {
